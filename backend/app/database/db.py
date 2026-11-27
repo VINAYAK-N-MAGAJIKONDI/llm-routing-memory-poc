@@ -1,3 +1,4 @@
+import os
 from typing import Any, AsyncGenerator, Dict, Tuple
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from sqlalchemy import inspect, select, text
@@ -16,6 +17,8 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 def _normalize_db_url(raw_url: str, local_sqlite_path: str) -> Tuple[str, Dict[str, Any]]:
     url = raw_url.strip()
     if not url:
+        if os.environ.get("VERCEL") and not os.path.isabs(local_sqlite_path):
+            local_sqlite_path = os.path.join("/tmp", local_sqlite_path)
         return f"sqlite+aiosqlite:///{local_sqlite_path}", {}
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql+asyncpg://", 1)
@@ -41,7 +44,7 @@ def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
         settings = get_settings()
-        db_url, connect_args = _normalize_db_url(settings.supabase_database_url, settings.local_sqlite_path)
+        db_url, connect_args = _normalize_db_url(settings.effective_database_url, settings.local_sqlite_path)
         _engine = create_async_engine(db_url, echo=False, pool_pre_ping=True, connect_args=connect_args)
     return _engine
 

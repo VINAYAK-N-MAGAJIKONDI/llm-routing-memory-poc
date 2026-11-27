@@ -1,5 +1,6 @@
 import hashlib
 import math
+import os
 from typing import List
 import numpy as np
 
@@ -23,7 +24,14 @@ class EmbeddingService:
             return None
         try:
             from fastembed import TextEmbedding
-            self._fastembed_model = TextEmbedding(model_name=self.model_name)
+            cache_dir = os.environ.get("FASTEMBED_CACHE_PATH")
+            if not cache_dir and os.environ.get("VERCEL"):
+                cache_dir = "/tmp/fastembed_cache"
+            self._fastembed_model = (
+                TextEmbedding(model_name=self.model_name, cache_dir=cache_dir)
+                if cache_dir
+                else TextEmbedding(model_name=self.model_name)
+            )
         except Exception:
             self._fastembed_model = None
         return self._fastembed_model

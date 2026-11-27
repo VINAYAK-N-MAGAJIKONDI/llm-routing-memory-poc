@@ -1,6 +1,7 @@
+import asyncio
 from contextlib import asynccontextmanager
 import logging
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -19,14 +20,29 @@ logging.basicConfig(
 logger = logging.getLogger("mindcare")
 
 
+_db_initialized = False
+_init_lock = asyncio.Lock()
+
+
+async def ensure_initialized() -> None:
+    global _db_initialized
+    if _db_initialized:
+        return
+    async with _init_lock:
+        if _db_initialized:
+            return
+        await init_db()
+        factory = get_session_factory()
+        async with factory() as db:
+            seeded = await ensure_therapists_seeded(db)
+            if seeded:
+                logger.info("Seeded %d fictional demo therapist profiles.", seeded)
+        _db_initialized = True
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await init_db()
-    factory = get_session_factory()
-    async with factory() as db:
-        seeded = await ensure_therapists_seeded(db)
-        if seeded:
-            logger.info("Seeded %d fictional demo therapist profiles.", seeded)
+    await ensure_initialized()
     yield
 
 
@@ -54,6 +70,11 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def lazy_init_middleware(request: Request, call_next):
+        await ensure_initialized()
+        return await call_next(request)
 
     @app.get("/")
     async def root():

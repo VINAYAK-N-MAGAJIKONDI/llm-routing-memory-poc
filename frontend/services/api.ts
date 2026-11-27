@@ -7,8 +7,19 @@ import {
   TherapistProfile,
 } from "@/types/mindcare";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000";
+function getApiBase(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+  if (configured !== undefined && configured !== "") {
+    return configured;
+  }
+  if (typeof window !== "undefined") {
+    const h = window.location.hostname;
+    if (h !== "localhost" && h !== "127.0.0.1") {
+      return "";
+    }
+  }
+  return "http://localhost:8000";
+}
 
 function headers(userId: string) {
   return {
@@ -18,7 +29,7 @@ function headers(userId: string) {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}/api/v1${path}`, init);
+  const res = await fetch(`${getApiBase()}/api/v1${path}`, init);
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`API ${res.status}: ${text}`);

@@ -37,12 +37,22 @@ class Settings(BaseSettings):
     provider_max_retries: int = Field(default=2)
     simulation_mode: str = Field(default="auto")  # "auto", "true", "false"
 
-    # Database
+    # Database (supports Supabase or standard Postgres DATABASE_URL/POSTGRES_URL)
     supabase_database_url: str = Field(default="")
+    database_url: str = Field(default="")
+    postgres_url: str = Field(default="")
     supabase_url: str = Field(default="")
     supabase_anon_key: str = Field(default="")
     supabase_service_role_key: str = Field(default="")
     local_sqlite_path: str = Field(default="mindcare_local.db")
+
+    @property
+    def effective_database_url(self) -> str:
+        return (
+            self.supabase_database_url.strip()
+            or self.database_url.strip()
+            or self.postgres_url.strip()
+        )
 
     # Embeddings
     embedding_provider: str = Field(default="fastembed")  # "fastembed" or "hash"

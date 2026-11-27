@@ -49,7 +49,7 @@ async def resolve_user_id(
     db: AsyncSession = Depends(get_db),
 ) -> str:
     uid = (x_user_id or DEFAULT_DEMO_USER_ID).strip()
-    if get_settings().supabase_database_url.strip():
+    if get_settings().effective_database_url:
         try:
             uuid.UUID(uid)
         except ValueError:
