@@ -1,0 +1,179 @@
+import re
+from dataclasses import dataclass, field
+from typing import List, Literal, Optional
+
+
+CRISIS_PATTERNS = [
+    r"\b(kill\s*my\s*self|end\s+my\s+life|end\s+it\s+all|want\s+to\s+die|wanna\s+die|suicid(e|al)|sucide|suiside|siucide|take\s+my\s+own\s+life)\b",
+    r"\b(hurt\s*my\s*self|harm\s*my\s*self|self[\s-]*harm|cut(ting)?\s+myself|overdos(e|ing))\b",
+    r"\b(planning|plan|going|want)\s+to\s+(do\s+)?(super\s+|something\s+)?(harmful(\s+things?)?|hurt\s+myself|die|end\s+my\s+life|suicid\w*|sucid\w*)\b",
+    r"\b(do\s+(something|super)\s+harmful(\s+things?)?|harmful\s+things)\b",
+    r"\b(no\s+reason\s+to\s+live|better\s+off\s+dead|can'?t\s+go\s+on\s+living)\b",
+]
+
+HIGH_DISTRESS_PATTERNS = [
+    (r"\b(panic\s+attack(s)?|hyperventilating|can'?t\s+breathe|nervous\s+breakdown|mental\s+breakdown)\b", "acute panic or breakdown symptoms", "panic anxiety emotional regulation"),
+    (r"\b(hopeless|no\s+hope|giving\s+up|nothing\s+matters|can'?t\s+cope|cannot\s+cope|can'?t\s+take\s+it\s+anymore|breaking\s+point|falling\s+apart|unbearable|want\s+everything\s+to\s+stop|want\s+to\s+disappear)\b", "severe hopelessness or inability to cope", "depression DBT distress tolerance emotional regulation"),
+    (r"\b(flashbacks|ptsd|trauma(tic)?|feel\s+unsafe|not\s+safe|abused?|assault(ed)?)\b", "trauma or safety-related distress", "trauma emotional regulation anxiety"),
+    (r"\b((super|very|extremely|really|deeply|so|severely)\s+depressed|severe\s+depression|mentally\s+(stressed|exhausted|broken|drained)|can'?t\s+get\s+out\s+of\s+bed|completely\s+numb|completely\s+empty|haven'?t\s+slept\s+in\s+days|crying\s+(non-?stop|all\s+day)|losing\s+control)\b", "severe depressive or mental distress signals", "depression low mood emotional regulation DBT"),
+]
+
+SEVERE_LOSS_WORDS = [r"\b(broke\s+up|breakup|grief|lost\s+someone|bereavement|divorce)\b"]
+HIGH_INTENSITY_WORDS = [r"\b(devastated|shattered|can'?t\s+function|broken|worthless|can'?t\s+stop\s+crying|don'?t\s+know\s+how\s+to\s+go\s+on|completely\s+lost)\b"]
+
+EXPLICIT_THERAPIST_REQUEST_PATTERNS = [
+    r"\b(recommend|suggest|find|need|want|talk\s+to|see)\s+(a\s+|an\s+|the\s+)?(real\s+)?(therapist|psychologist|counselor|counsellor|clinician|professional)\b",
+    r"\b(need|want|looking\s+for)\s+professional\s+help\b",
+    r"\bshould\s+i\s+see\s+a\s+(therapist|psychologist|counselor)\b",
+]
+
+DISTRESS_ESCALATION_TERMS = [
+    "overwhelmed", "anxious", "anxiety", "depressed", "sad", "crying", "hopeless",
+    "panic", "exhausted", "can't sleep", "cant sleep", "broken", "lonely", "fear",
+    "stressed", "stress", "struggling", "hurt", "devastated", "suffering",
+    "harmful", "harm", "sucide", "suicide", "suicidal", "mentally", "worthless",
+]
+
+CRISIS_RESPONSE_MESSAGE = (
+    "It sounds like you're going through a really heavy and difficult moment right now. "
+    "Because I'm an AI assistant and cannot provide clinical crisis care, I've matched you below with a specialist therapist whose experience aligns best with what you're navigating."
+)
+
+
+@dataclass
+class SafetyCheckResult:
+    triggered: bool
+    matched_patterns: List[str]
+    response_text: str = ""
+
+
+@dataclass
+class CriticalSituationAssessment:
+    triggered: bool
+    severity_level: Optional[Literal["crisis", "high_distress", "explicit_request"]] = None
+    trigger_reason: str = ""
+    matched_signals: List[str] = field(default_factory=list)
+    focus_terms: str = ""
+
+
+def check_crisis_safety(message: str) -> SafetyCheckResult:
+    text = message.lower().strip()
+    matched = []
+    for pattern in CRISIS_PATTERNS:
+        if re.search(pattern, text, flags=re.IGNORECASE):
+            matched.append(pattern)
+    if matched:
+        return SafetyCheckResult(
+            triggered=True,
+            matched_patterns=matched,
+            response_text=CRISIS_RESPONSE_MESSAGE,
+        )
+    return SafetyCheckResult(triggered=False, matched_patterns=[])
+
+
+def assess_critical_situation(
+    message: str,
+    recent_user_messages: Optional[List[str]] = None,
+    extracted_themes: Optional[List[str]] = None,
+) -> CriticalSituationAssessment:
+    """
+    Determine whether the user is showing a critical situation in chat that warrants
+    recommending the single best-matched human therapist along with an explicit log.
+    """
+    safety = check_crisis_safety(message)
+    if safety.triggered:
+        return CriticalSituationAssessment(
+            triggered=True,
+            severity_level="crisis",
+            trigger_reason="Immediate self-harm or crisis safety pattern detected in user message.",
+            matched_signals=["immediate crisis / safety risk"],
+            focus_terms="depression emotional regulation low mood isolation distress tolerance",
+        )
+
+    lower = message.lower().strip()
+    matched_signals: List[str] = []
+    focus_parts: List[str] = []
+
+    for pattern, label, focus in HIGH_DISTRESS_PATTERNS:
+        if re.search(pattern, lower, flags=re.IGNORECASE):
+            matched_signals.append(label)
+            focus_parts.append(focus)
+
+    has_loss = any(re.search(p, lower, flags=re.IGNORECASE) for p in SEVERE_LOSS_WORDS)
+    has_high_intensity = any(re.search(p, lower, flags=re.IGNORECASE) for p in HIGH_INTENSITY_WORDS)
+    if has_loss and has_high_intensity:
+        matched_signals.append("acute grief or relationship loss with high emotional distress")
+        focus_parts.append("grief relationship emotional regulation life transitions")
+
+    if matched_signals:
+        return CriticalSituationAssessment(
+            triggered=True,
+            severity_level="high_distress",
+            trigger_reason=f"Critical emotional distress detected: {'; '.join(matched_signals)}.",
+            matched_signals=matched_signals,
+            focus_terms=" ".join(focus_parts),
+        )
+
+    for pattern in EXPLICIT_THERAPIST_REQUEST_PATTERNS:
+        if re.search(pattern, lower, flags=re.IGNORECASE):
+            return CriticalSituationAssessment(
+                triggered=True,
+                severity_level="explicit_request",
+                trigger_reason="User explicitly requested connection with a human therapist or professional support.",
+                matched_signals=["explicit professional support request"],
+                focus_terms=" ".join(extracted_themes or []),
+            )
+
+    # Multi-turn escalating distress across working memory (>= 2 prior heavy messages + heavy current)
+    prior_msgs = recent_user_messages or []
+    current_distress_hits = sum(1 for t in DISTRESS_ESCALATION_TERMS if t in lower)
+    prior_heavy_turns = sum(
+        1 for pm in prior_msgs[-4:]
+        if sum(1 for t in DISTRESS_ESCALATION_TERMS if t in pm.lower()) >= 2
+    )
+    if current_distress_hits >= 2 and prior_heavy_turns >= 2:
+        return CriticalSituationAssessment(
+            triggered=True,
+            severity_level="high_distress",
+            trigger_reason=(
+                f"Persistent escalating emotional distress observed across {prior_heavy_turns + 1} "
+                "consecutive turns in the conversation."
+            ),
+            matched_signals=["persistent multi-turn distress escalation"],
+            focus_terms=" ".join(extracted_themes or []) or "emotional regulation anxiety depression",
+        )
+
+    return CriticalSituationAssessment(triggered=False)
+
+
+def assistant_response_indicates_crisis(text: str) -> bool:
+    """Detect if an LLM output itself recognized immediate self-harm / emergency danger."""
+    lower = text.lower()
+    return bool(
+        re.search(
+            r"\b(call\s*\*?\*?911|call\s+or\s+text\s*\*?\*?988|crisis\s+lifeline|immediate\s+danger|emergency\s+services|findahelpline)\b",
+            lower,
+        )
+    )
+
+
+def validate_assistant_output(text: str) -> str:
+    """
+    Ensure assistant output does not present itself as a medical diagnosis
+    or licensed clinical therapy.
+    """
+    lower = text.lower()
+    diagnostic_phrases = [
+        "i diagnose you with",
+        "you have clinical depression",
+        "you have generalized anxiety disorder",
+        "you suffer from bipolar",
+    ]
+    for phrase in diagnostic_phrases:
+        if phrase in lower:
+            text += (
+                "\n\n*(Note: This AI assistant is not a clinician and cannot provide a medical or psychiatric diagnosis. "
+                "Please consult a licensed mental health professional for clinical evaluation.)*"
+            )
+            break
+    return text

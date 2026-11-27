@@ -1,0 +1,49 @@
+services:
+  - type: web
+    name: llm-routing-memory-poc-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      # Use hash on Render Free Tier (512MB RAM) to prevent fastembed ONNX OOM; set fastembed on >=1GB plans
+      - key: EMBEDDING_PROVIDER
+        value: hash
+      - key: EMBEDDING_MODEL
+        value: BAAI/bge-small-en-v1.5
+      - key: SIMULATION_MODE
+        value: auto
+      - key: PROVIDER_TIMEOUT_SECONDS
+        value: "45"
+      - key: AI_GATEWAY_BASE_URL
+        value: https://ai-gateway.vercel.sh/v1
+      - key: LIGHTWEIGHT_MODEL_ID
+        value: recursive/flint-v1.0
+      - key: DEEP_LISTENING_MODEL_ID
+        value: nvidia/nemotron-3.5-lightning-free
+      - key: GUIDED_REFLECTION_MODEL_ID
+        value: meta/llama-3.1-8b
+      - key: LIGHTWEIGHT_FALLBACK_MODEL_ID
+        value: meta/llama-3.1-8b
+      - key: DEEP_LISTENING_FALLBACK_MODEL_ID
+        value: recursive/flint-v1.0
+      - key: GUIDED_REFLECTION_FALLBACK_MODEL_ID
+        value: nvidia/nemotron-3.5-lightning-free
+      - key: AI_GATEWAY_API_KEY
+        sync: false
+      - key: SUPABASE_DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: APP_SECRET
+        generateValue: true
+      - key: ALLOWED_ORIGINS
+        sync: false

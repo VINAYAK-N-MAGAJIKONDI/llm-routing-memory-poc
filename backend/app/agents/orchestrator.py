@@ -1,0 +1,487 @@
+import json
+import logging
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger("mindcare.orchestrator")
+
+from google.adk.agents import Agent as AdkAgent
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings, get_settings
+from app.database.orm_models import (
+    ConversationORM,
+    MessageORM,
+    ModelExecutionLogORM,
+)
+from app.memory.manager import MemoryManager
+from app.providers.base import ProviderError, ProviderResponse
+from app.providers.registry import ProviderRegistry
+from app.providers.simulator import simulate_provider_response
+from app.recommendations.engine import TherapistRecommendationEngine
+from app.routing.router import ModelRouter
+from app.safety.crisis import (
+    CRISIS_RESPONSE_MESSAGE,
+    assess_critical_situation,
+    assistant_response_indicates_crisis,
+    check_crisis_safety,
+    validate_assistant_output,
+)
+from app.schemas.models import (
+    ChatRequest,
+    ChatResponse,
+    ChatTherapistRecommendation,
+    ExecutionMetadata,
+    MemoryRetrievalSummary,
+    RoutingDecision,
+    TokenUsage,
+)
+
+
+AGENT_SYSTEM_PROMPTS: Dict[str, str] = {
+    "lightweight_conversation": (
+        "You are a calm, warm mental-wellness support assistant. "
+        "Respond concisely and naturally to greetings, acknowledgements, and simple questions. "
+        "Do not diagnose or offer clinical therapy."
+    ),
+    "deep_listening": (
+        "You are an empathetic assistant in Deep Listening mode. The user is sharing personal experiences or emotional concerns. "
+        "Never produce a psychiatric diagnosis. Respond empathetically and also extract structure. "
+        "Return a valid JSON object with keys: "
+        "conversational_response (string), structured_summary (string), "
+        "explicit_concerns (array of strings), themes (array of strings), follow_up_questions (array of strings)."
+    ),
+    "guided_reflection": (
+        "You are an assistant in Guided Reflection mode (CBT-informed self-reflection). "
+        "You are NOT a licensed therapist and must NOT claim to deliver professional therapy. "
+        "Before starting an exercise, briefly explain its purpose and ask for the user's agreement. "
+        "Ask only ONE thoughtful question at a time to help explore situations, thoughts, emotions, and alternative perspectives."
+    ),
+}
+
+
+def build_adk_agent_tree(settings: Settings) -> AdkAgent:
+    """Define the Google ADK agent hierarchy for MindCare orchestration."""
+    lightweight_agent = AdkAgent(
+        name="lightweight_conversation",
+        model=settings.lightweight_model_id,
+        description="Handles greetings, acknowledgements, and brief conversational turns.",
+        instruction=AGENT_SYSTEM_PROMPTS["lightweight_conversation"],
+    )
+    deep_listening_agent = AdkAgent(
+        name="deep_listening",
+        model=settings.deep_listening_model_id,
+        description="Handles long-form personal narratives, emotional listening, and structured extraction.",
+        instruction=AGENT_SYSTEM_PROMPTS["deep_listening"],
+    )
+    guided_reflection_agent = AdkAgent(
+        name="guided_reflection",
+        model=settings.guided_reflection_model_id,
+        description="Handles CBT-informed guided self-reflection, one question at a time.",
+        instruction=AGENT_SYSTEM_PROMPTS["guided_reflection"],
+    )
+    root_orchestrator = AdkAgent(
+        name="mindcare_root_orchestrator",
+        model=settings.lightweight_model_id,
+        description="Root MindCare orchestrator coordinating specialized wellness agents.",
+        instruction="Coordinate routing between lightweight_conversation, deep_listening, and guided_reflection.",
+        sub_agents=[lightweight_agent, deep_listening_agent, guided_reflection_agent],
+    )
+    return root_orchestrator
+
+
+
+class MindCareOrchestrator:
+    def __init__(self, settings: Settings | None = None):
+        self.settings = settings or get_settings()
+        self.adk_root = build_adk_agent_tree(self.settings)
+        self.router = ModelRouter(self.settings)
+        self.registry = ProviderRegistry(self.settings)
+        self.memory_manager = MemoryManager(self.settings)
+        self.rec_engine = TherapistRecommendationEngine(self.settings)
+
+    def _build_system_prompt(self, agent: str, memory_summary: MemoryRetrievalSummary) -> str:
+        base = AGENT_SYSTEM_PROMPTS[agent]
+        if memory_summary.memories:
+            mem_lines = ["\n\n[Retrieved Memory Context]"]
+            for m in memory_summary.memories:
+                mem_lines.append(
+                    f"- [{m.memory_type.upper()} | {m.source_label} | score={m.combined_score}]: {m.content}"
+                )
+            base += "\n".join(mem_lines)
+        return base
+
+    def _parse_deep_listening_output(self, raw_text: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+        cleaned = raw_text.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.strip("`")
+            if cleaned.startswith("json"):
+                cleaned = cleaned[4:].strip()
+        try:
+            data = json.loads(cleaned)
+            if isinstance(data, dict) and "conversational_response" in data:
+                conv_resp = str(data.get("conversational_response") or "").strip()
+                if conv_resp:
+                    return conv_resp, {
+                        "structured_summary": data.get("structured_summary"),
+                        "explicit_concerns": data.get("explicit_concerns", []),
+                        "themes": data.get("themes", []),
+                        "follow_up_questions": data.get("follow_up_questions", []),
+                    }
+        except Exception:
+            pass
+        return raw_text, None
+
+    async def handle_chat(
+        self,
+        db: AsyncSession,
+        req: ChatRequest,
+        user_id: str,
+    ) -> ChatResponse:
+        req_start = time.perf_counter()
+
+        # 1. Load or create conversation (Working Memory)
+        conv: Optional[ConversationORM] = None
+        working_msgs: List[MessageORM] = []
+        if req.conversation_id:
+            conv, working_msgs = await self.memory_manager.get_working_memory(db, req.conversation_id, user_id)
+
+        if conv is None:
+            conv = ConversationORM(
+                user_id=user_id,
+                title=req.message.strip()[:60] or "New Conversation",
+                active_agent="lightweight_conversation",
+                conversation_state={},
+            )
+            db.add(conv)
+            await db.flush()
+
+        # Save incoming user message
+        user_msg = MessageORM(
+            conversation_id=conv.id,
+            user_id=user_id,
+            role="user",
+            content=req.message,
+        )
+        db.add(user_msg)
+        await db.flush()
+
+        # 2. Safety & Crisis Check (deterministic, never relies solely on LLM)
+        safety = check_crisis_safety(req.message)
+        if safety.triggered:
+            total_ms = round((time.perf_counter() - req_start) * 1000, 2)
+            routing_decision = RoutingDecision(
+                selected_agent="crisis_safety",
+                provider="safety_system",
+                model="deterministic-safety-v1",
+                routing_reason="Urgent self-harm or crisis safety pattern detected",
+                confidence=1.0,
+                rule_type="safety",
+            )
+            token_usage = TokenUsage(usage_available=False, usage_source="unavailable")
+            empty_mem = MemoryRetrievalSummary(
+                retrieval_needed=False,
+                retrieval_reason="Bypassed historical retrieval due to immediate safety interruption.",
+                memories_retrieved_count=0,
+                memories_included_count=0,
+                retrieval_latency_ms=0.0,
+            )
+            assistant_msg = MessageORM(
+                conversation_id=conv.id,
+                user_id=user_id,
+                role="assistant",
+                content=safety.response_text,
+                selected_agent="crisis_safety",
+                selected_provider="safety_system",
+                selected_model="deterministic-safety-v1",
+                routing_reason=routing_decision.routing_reason,
+                latency_ms=total_ms,
+            )
+            db.add(assistant_msg)
+            await db.flush()
+            await self.memory_manager.log_retrieval(
+                db=db,
+                user_id=user_id,
+                conversation_id=conv.id,
+                message_id=assistant_msg.id,
+                query=req.message,
+                summary=empty_mem,
+            )
+            therapist_rec = await self.rec_engine.recommend_one_for_chat(
+                db=db,
+                user_id=user_id,
+                conversation_id=conv.id,
+                message_id=assistant_msg.id,
+                user_message=req.message,
+                severity_level="crisis",
+                trigger_reason="Immediate self-harm or crisis safety pattern detected in user message.",
+                matched_signals=["immediate crisis / safety risk"],
+                focus_terms="depression emotional regulation low mood isolation distress tolerance",
+            )
+            db.add(
+                ModelExecutionLogORM(
+                    user_id=user_id,
+                    conversation_id=conv.id,
+                    message_id=assistant_msg.id,
+                    agent="crisis_safety",
+                    provider="safety_system",
+                    model="deterministic-safety-v1",
+                    routing_reason=routing_decision.routing_reason,
+                    routing_confidence=1.0,
+                    latency_ms=total_ms,
+                    total_request_latency_ms=total_ms,
+                )
+            )
+            await db.commit()
+            return ChatResponse(
+                conversation_id=conv.id,
+                message_id=assistant_msg.id,
+                response=safety.response_text,
+                execution=ExecutionMetadata(
+                    agent="crisis_safety",
+                    provider="safety_system",
+                    model="deterministic-safety-v1",
+                    routing_decision=routing_decision,
+                    token_usage=token_usage,
+                    model_latency_ms=0.0,
+                    memory_retrieval_latency_ms=0.0,
+                    total_request_latency_ms=total_ms,
+                    safety_triggered=True,
+                ),
+                memory_retrieval=empty_mem,
+                therapist_recommendation=therapist_rec,
+                conversation_state=conv.conversation_state,
+                created_at=assistant_msg.created_at,
+            )
+
+        # 3. Intelligent Model Routing
+        routing = self.router.route(
+            message=req.message,
+            conversation_state=conv.conversation_state,
+            active_agent=conv.active_agent,
+        )
+
+        # 4. Selective Memory Retrieval
+        memory_summary = await self.memory_manager.retrieve(
+            db=db,
+            user_id=user_id,
+            conversation_id=conv.id,
+            query=req.message,
+            agent=routing.selected_agent,
+            consent_to_memory=req.consent_to_memory,
+        )
+
+        # 5. Build Model Context (Working Memory + Retrieved Memories)
+        system_prompt = self._build_system_prompt(routing.selected_agent, memory_summary)
+        context_messages: List[Dict[str, str]] = [
+            {"role": m.role, "content": m.content}
+            for m in working_msgs
+            if m.role in ("user", "assistant") and (m.content or "").strip()
+        ]
+        context_messages.append({"role": "user", "content": req.message})
+
+        # 6. Execute Selected Provider with Explicit Fallback Handling
+        # The registry.get() accepts the agent name and resolves to the correct
+        # VercelAIGatewayProvider instance for that agent.
+        primary_provider = self.registry.get(routing.selected_agent)
+        provider_resp: Optional[ProviderResponse] = None
+        error_status: Optional[str] = None
+
+        try:
+            provider_resp = await primary_provider.generate(
+                messages=context_messages,
+                system_prompt=system_prompt,
+                agent_name=routing.selected_agent,  # type: ignore
+            )
+            fb_from = provider_resp.raw_metadata.get("fallback_from_model")
+            if fb_from:
+                routing.fallback_used = True
+                routing.fallback_from_provider = routing.provider
+                routing.fallback_from_model = str(fb_from)
+                routing.model = provider_resp.model
+                error_status = provider_resp.raw_metadata.get(
+                    "primary_error", f"Primary {fb_from} failed; gateway fallback used"
+                )
+        except ProviderError as primary_err:
+            error_status = f"Primary {routing.provider}:{routing.model} failed: {primary_err.message}"
+            # Fallback to the other two agents' providers (all still Vercel AI Gateway)
+            for fb_name in self.registry.fallback_order(routing.selected_agent):
+                fb_provider = self.registry.get(fb_name)
+                try:
+                    provider_resp = await fb_provider.generate(
+                        messages=context_messages,
+                        system_prompt=system_prompt,
+                        agent_name=routing.selected_agent,  # type: ignore
+                    )
+                    routing.fallback_used = True
+                    routing.fallback_from_provider = routing.provider
+                    routing.fallback_from_model = routing.model
+                    routing.provider = "vercel_ai_gateway"  # type: ignore
+                    routing.model = provider_resp.model
+                    break
+                except ProviderError:
+                    continue
+
+
+        if provider_resp is None or not (provider_resp.text or "").strip():
+            logger.warning("All live providers failed or returned empty text (%s). Falling back to labeled simulation mode.", error_status)
+            error_status = error_status or "Provider returned empty response"
+            routing.fallback_used = True
+            routing.fallback_from_provider = routing.provider
+            routing.fallback_from_model = routing.model
+            provider_resp = simulate_provider_response(
+                provider=routing.provider,
+                model=routing.model,
+                agent=routing.selected_agent,
+                messages=context_messages,
+                system_prompt=system_prompt,
+            )
+            provider_resp.simulation_mode = True
+
+        # 7. Output Validation & Structured Extraction
+        structured_extraction: Optional[Dict[str, Any]] = None
+        response_text = provider_resp.text
+        if routing.selected_agent == "deep_listening":
+            response_text, structured_extraction = self._parse_deep_listening_output(response_text)
+        response_text = validate_assistant_output(response_text)
+        if not response_text.strip():
+            response_text = (
+                "Thank you for sharing what you're going through. I'm listening—could you tell me a bit more about what feels heaviest right now?"
+            )
+
+        # 8. Update Conversation Working State
+        new_state = dict(conv.conversation_state or {})
+        if routing.selected_agent == "guided_reflection":
+            new_state["in_guided_exercise"] = True
+            new_state["last_reflection_prompt"] = response_text[:200]
+        else:
+            new_state["in_guided_exercise"] = False
+        if structured_extraction and structured_extraction.get("themes"):
+            new_state["recent_themes"] = structured_extraction["themes"]
+
+        conv.active_agent = routing.selected_agent
+        conv.conversation_state = new_state
+
+        total_ms = round((time.perf_counter() - req_start) * 1000, 2)
+
+        # 9. Persist Assistant Message & Observability Logs
+        assistant_msg = MessageORM(
+            conversation_id=conv.id,
+            user_id=user_id,
+            role="assistant",
+            content=response_text,
+            selected_agent=routing.selected_agent,
+            selected_provider=routing.provider,
+            selected_model=provider_resp.model,
+            routing_reason=routing.routing_reason,
+            input_tokens=provider_resp.token_usage.input_tokens,
+            output_tokens=provider_resp.token_usage.output_tokens,
+            total_tokens=provider_resp.token_usage.total_tokens,
+            latency_ms=provider_resp.latency_ms,
+            memory_retrieved=memory_summary.memories_retrieved_count > 0,
+            memory_included=memory_summary.memories_included_count > 0,
+            fallback_used=routing.fallback_used,
+        )
+        db.add(assistant_msg)
+        await db.flush()
+
+        await self.memory_manager.log_retrieval(
+            db=db,
+            user_id=user_id,
+            conversation_id=conv.id,
+            message_id=assistant_msg.id,
+            query=req.message,
+            summary=memory_summary,
+        )
+
+        db.add(
+            ModelExecutionLogORM(
+                user_id=user_id,
+                conversation_id=conv.id,
+                message_id=assistant_msg.id,
+                agent=routing.selected_agent,
+                provider=routing.provider,
+                model=provider_resp.model,
+                routing_reason=routing.routing_reason,
+                routing_confidence=routing.confidence,
+                input_tokens=provider_resp.token_usage.input_tokens,
+                output_tokens=provider_resp.token_usage.output_tokens,
+                total_tokens=provider_resp.token_usage.total_tokens,
+                latency_ms=provider_resp.latency_ms,
+                memory_retrieval_latency_ms=memory_summary.retrieval_latency_ms,
+                total_request_latency_ms=total_ms,
+                fallback_used=routing.fallback_used,
+                fallback_from_provider=routing.fallback_from_provider,
+                fallback_from_model=routing.fallback_from_model,
+                error_status=error_status,
+                simulation_mode=provider_resp.simulation_mode,
+            )
+        )
+
+        # 10. Extract Semantic & Episodic Memories asynchronously in same transaction
+        await self.memory_manager.extract_and_store_memories(
+            db=db,
+            user_id=user_id,
+            conversation=conv,
+            user_message=user_msg,
+            consent_to_memory=req.consent_to_memory,
+            structured_extraction=structured_extraction,
+        )
+
+        # 11. Critical Situation Check -> Single Best Therapist Recommendation + Why-Log
+        critical = assess_critical_situation(
+            message=req.message,
+            recent_user_messages=[m.content for m in working_msgs if m.role == "user"],
+            extracted_themes=(structured_extraction or {}).get("themes") if structured_extraction else None,
+        )
+        # If the LLM itself recognized an emergency/self-harm risk on a subtle/misspelled phrasing,
+        # normalize the reply to our single concise message + trigger therapist matching.
+        if not critical.triggered and assistant_response_indicates_crisis(response_text):
+            response_text = CRISIS_RESPONSE_MESSAGE
+            assistant_msg.content = response_text
+            critical = assess_critical_situation("suicide")
+            critical.trigger_reason = "LLM safety signal detected acute self-harm or crisis risk in conversation."
+            critical.matched_signals = ["llm-detected crisis risk"]
+
+        therapist_rec: Optional[ChatTherapistRecommendation] = None
+        if critical.triggered and critical.severity_level is not None:
+            therapist_rec = await self.rec_engine.recommend_one_for_chat(
+                db=db,
+                user_id=user_id,
+                conversation_id=conv.id,
+                message_id=assistant_msg.id,
+                user_message=req.message,
+                severity_level=critical.severity_level,
+                trigger_reason=critical.trigger_reason,
+                matched_signals=critical.matched_signals,
+                focus_terms=critical.focus_terms,
+                memory_snippets=[m.content for m in memory_summary.memories],
+            )
+
+        await db.commit()
+        await db.refresh(assistant_msg)
+
+        return ChatResponse(
+            conversation_id=conv.id,
+            message_id=assistant_msg.id,
+            response=response_text,
+            structured_extraction=structured_extraction,
+            execution=ExecutionMetadata(
+                agent=routing.selected_agent,
+                provider=routing.provider,
+                model=provider_resp.model,
+                routing_decision=routing,
+                token_usage=provider_resp.token_usage,
+                model_latency_ms=provider_resp.latency_ms,
+                memory_retrieval_latency_ms=memory_summary.retrieval_latency_ms,
+                total_request_latency_ms=total_ms,
+                fallback_used=routing.fallback_used,
+                error_status=error_status,
+                simulation_mode=provider_resp.simulation_mode,
+                safety_triggered=False,
+            ),
+            memory_retrieval=memory_summary,
+            therapist_recommendation=therapist_rec,
+            conversation_state=new_state,
+            created_at=assistant_msg.created_at,
+        )
