@@ -43,6 +43,8 @@ class BaseModelProvider(ABC):
         system_prompt: str,
         temperature: float = 0.6,
         max_tokens: int = 800,
+        response_format: Optional[Dict[str, Any]] = None,
+        **kwargs: Any,
     ) -> ProviderResponse:
         ...
 

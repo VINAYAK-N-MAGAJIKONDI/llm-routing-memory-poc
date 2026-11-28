@@ -140,3 +140,37 @@ def test_validate_assistant_output_strips_leaked_json():
     assert "Here is the structure" not in cleaned
     assert cleaned.startswith("I understand how tiring long lectures can be.")
 
+
+def test_parse_deep_listening_unfenced_broken_json():
+    from app.agents.orchestrator import MindCareOrchestrator
+    orchestrator = MindCareOrchestrator()
+    # Unfenced and broken (truncated without closing bracket)
+    raw = (
+        "I hear how overwhelming this semester is feeling.\n\n"
+        "Here is what I am picking up:\n"
+        '{"conversational_response": "I hear how overwhelming this semester is feeling.", "structured_summary": "User is overwhelmed'
+    )
+    conv_text, extraction = orchestrator._parse_deep_listening_output(raw)
+    assert '{"conversational_response"' not in conv_text
+    assert "structured_summary" not in conv_text
+    assert "Here is what I am picking up" not in conv_text
+    assert conv_text.startswith("I hear how overwhelming this semester is feeling.")
+
+
+def test_validate_assistant_output_unfenced_and_json_import():
+    from app.safety.crisis import validate_assistant_output
+    # Test unfenced pure json - verifies import json works without NameError
+    raw_json = '{"conversational_response": "I am right here with you."}'
+    cleaned = validate_assistant_output(raw_json)
+    assert cleaned == "I am right here with you."
+    assert "{" not in cleaned
+
+    # Test unfenced broken json trailing behind prose
+    raw_trailing = (
+        "Take a slow breath.\n"
+        '{"structured_summary": "User has anxiety", "themes": ["anxiety"]'
+    )
+    cleaned_trailing = validate_assistant_output(raw_trailing)
+    assert '{"structured_summary"' not in cleaned_trailing
+    assert cleaned_trailing.startswith("Take a slow breath.")
+

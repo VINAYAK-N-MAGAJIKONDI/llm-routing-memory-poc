@@ -81,6 +81,8 @@ class VercelAIGatewayProvider(BaseModelProvider):
         temperature: float = 0.6,
         max_tokens: int = 1800,
         agent_name: Optional[str] = None,
+        response_format: Optional[Dict[str, Any]] = None,
+        **kwargs: Any,
     ) -> ProviderResponse:
         effective_agent = agent_name or self.agent_name
 
@@ -102,6 +104,7 @@ class VercelAIGatewayProvider(BaseModelProvider):
                 system_prompt=system_prompt,
                 temperature=temperature,
                 max_tokens=max_tokens,
+                response_format=response_format,
             )
         except ProviderError as primary_err:
             # Gateway-level fallback: same gateway, different model
@@ -113,6 +116,7 @@ class VercelAIGatewayProvider(BaseModelProvider):
                         system_prompt=system_prompt,
                         temperature=temperature,
                         max_tokens=max_tokens,
+                        response_format=response_format,
                     )
                     fallback_resp.raw_metadata["fallback_from_model"] = self.model_id
                     fallback_resp.raw_metadata["primary_error"] = primary_err.message
@@ -132,6 +136,7 @@ class VercelAIGatewayProvider(BaseModelProvider):
         system_prompt: str,
         temperature: float,
         max_tokens: int,
+        response_format: Optional[Dict[str, Any]] = None,
     ) -> ProviderResponse:
         """POST /v1/chat/completions to the Vercel AI Gateway."""
         chat_messages: List[Dict[str, str]] = []
@@ -142,6 +147,7 @@ class VercelAIGatewayProvider(BaseModelProvider):
         # Disable hidden chain-of-thought reasoning tokens on reasoning models (e.g., Nemotron)
         # so they emit direct content instead of exhausting max_tokens inside message.reasoning.
         include_reasoning_flag = True
+        current_response_format = response_format
         current_max_tokens = max_tokens
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -159,6 +165,8 @@ class VercelAIGatewayProvider(BaseModelProvider):
             }
             if include_reasoning_flag:
                 payload["reasoning"] = {"enabled": False}
+            if current_response_format:
+                payload["response_format"] = current_response_format
 
             start = time.perf_counter()
             try:
@@ -168,6 +176,10 @@ class VercelAIGatewayProvider(BaseModelProvider):
 
                 if r.status_code >= 400:
                     err_body = r.text[:400]
+                    # If model rejects response_format, strip it and retry immediately
+                    if r.status_code == 400 and current_response_format and "response_format" in err_body.lower():
+                        current_response_format = None
+                        continue
                     # If a future model rejects the `reasoning` parameter, strip it and retry immediately
                     if r.status_code == 400 and include_reasoning_flag and "reasoning" in err_body.lower():
                         include_reasoning_flag = False

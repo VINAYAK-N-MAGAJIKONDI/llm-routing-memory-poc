@@ -207,7 +207,7 @@ class MindCareOrchestrator:
                 return str(structured_extraction["structured_summary"]), structured_extraction
 
         # Strategy 4: Fallback if JSON was completely unparseable or malformed:
-        # Strictly scrub any leaked markdown code block or JSON from raw_text so user NEVER sees raw JSON!
+        # Strictly scrub any leaked markdown code block or unfenced JSON from raw_text so user NEVER sees raw JSON!
         scrubbed = re.sub(r"```(?:json)?\s*\{[\s\S]*?\}\s*```", "", raw_text, flags=re.IGNORECASE).strip()
         scrubbed = re.sub(r"```json[\s\S]*?```", "", scrubbed, flags=re.IGNORECASE).strip()
         scrubbed = re.sub(
@@ -216,10 +216,26 @@ class MindCareOrchestrator:
             scrubbed,
         ).strip()
 
+        # Strip unfenced / broken JSON blocks (e.g. text followed by { "conversational_response": ... })
+        schema_idx = -1
+        for key in ('"conversational_response"', '"structured_summary"', '"explicit_concerns"', '"themes"', '"follow_up_questions"'):
+            pos = scrubbed.find(key)
+            if pos != -1:
+                brace_pos = scrubbed.rfind("{", 0, pos)
+                if brace_pos != -1 and (schema_idx == -1 or brace_pos < schema_idx):
+                    schema_idx = brace_pos
+        if schema_idx != -1:
+            scrubbed = scrubbed[:schema_idx].strip()
+            scrubbed = re.sub(
+                r"(?i)\n*(?:here\s+is\s+(?:the\s+structure|what|the\s+breakdown|a\s+summary|the\s+json)[\s\S]*?:?\s*)$",
+                "",
+                scrubbed,
+            ).strip()
+
         if scrubbed:
             return scrubbed, None
 
-        return raw_text, None
+        return "I hear you and I'm listening. Could you tell me a bit more about what feels heaviest right now?", None
 
     async def handle_chat(
         self,
@@ -375,12 +391,14 @@ class MindCareOrchestrator:
         primary_provider = self.registry.get(routing.selected_agent)
         provider_resp: Optional[ProviderResponse] = None
         error_status: Optional[str] = None
+        req_response_format = {"type": "json_object"} if routing.selected_agent == "deep_listening" else None
 
         try:
             provider_resp = await primary_provider.generate(
                 messages=context_messages,
                 system_prompt=system_prompt,
                 agent_name=routing.selected_agent,  # type: ignore
+                response_format=req_response_format,
             )
             fb_from = provider_resp.raw_metadata.get("fallback_from_model")
             if fb_from:
@@ -401,6 +419,7 @@ class MindCareOrchestrator:
                         messages=context_messages,
                         system_prompt=system_prompt,
                         agent_name=routing.selected_agent,  # type: ignore
+                        response_format=req_response_format,
                     )
                     routing.fallback_used = True
                     routing.fallback_from_provider = routing.provider

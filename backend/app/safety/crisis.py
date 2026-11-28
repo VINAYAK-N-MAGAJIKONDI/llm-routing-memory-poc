@@ -1,3 +1,4 @@
+import json
 import re
 from dataclasses import dataclass, field
 from typing import List, Literal, Optional
@@ -256,6 +257,22 @@ def validate_assistant_output(text: str) -> str:
                     text = str(data["conversational_response"]).strip()
             except Exception:
                 pass
+
+        # Strip unfenced / broken JSON blocks (e.g. text followed by { "conversational_response": ... })
+        schema_idx = -1
+        for key in ('"conversational_response"', '"structured_summary"', '"explicit_concerns"'):
+            pos = text.find(key)
+            if pos != -1:
+                brace_pos = text.rfind("{", 0, pos)
+                if brace_pos != -1 and (schema_idx == -1 or brace_pos < schema_idx):
+                    schema_idx = brace_pos
+        if schema_idx != -1:
+            text = text[:schema_idx].strip()
+            text = re.sub(
+                r"(?i)\n*(?:here\s+is\s+(?:the\s+structure|what|the\s+breakdown|a\s+summary|the\s+json)[\s\S]*?:?\s*)$",
+                "",
+                text,
+            ).strip()
 
     if not text.strip():
         text = "I hear you and I'm here to support you. Could you tell me a bit more about what's feeling most difficult right now?"

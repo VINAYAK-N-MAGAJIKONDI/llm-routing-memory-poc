@@ -40,7 +40,7 @@ interface UiMessage {
 
 function cleanMessageContent(content: string): string {
   if (!content) return "";
-  if (content.includes("```json") || content.includes('"conversational_response"')) {
+  if (content.includes("```json") || content.includes('"conversational_response"') || content.includes('"structured_summary"')) {
     let cleaned = content.replace(/```(?:json)?\s*\{[\s\S]*?\}\s*```/gi, "").trim();
     cleaned = cleaned.replace(/```json[\s\S]*?```/gi, "").trim();
     cleaned = cleaned.replace(/(?:\n|^)(?:here\s+is\s+(?:the\s+structure|what|the\s+breakdown|a\s+summary|the\s+json)[\s\S]*?:?\s*)$/i, "").trim();
@@ -49,6 +49,19 @@ function cleanMessageContent(content: string): string {
         const parsed = JSON.parse(cleaned);
         if (parsed.conversational_response) return parsed.conversational_response;
       } catch {}
+    }
+    // Strip unfenced / broken JSON payloads
+    const keys = ['"conversational_response"', '"structured_summary"', '"explicit_concerns"'];
+    for (const key of keys) {
+      const pos = cleaned.indexOf(key);
+      if (pos !== -1) {
+        const bracePos = cleaned.lastIndexOf("{", pos);
+        if (bracePos !== -1) {
+          cleaned = cleaned.slice(0, bracePos).trim();
+          cleaned = cleaned.replace(/(?:\n|^)(?:here\s+is\s+(?:the\s+structure|what|the\s+breakdown|a\s+summary|the\s+json)[\s\S]*?:?\s*)$/i, "").trim();
+          break;
+        }
+      }
     }
     if (cleaned) return cleaned;
   }
