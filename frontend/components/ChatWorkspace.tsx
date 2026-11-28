@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
 import {
   Bot,
   Brain,
@@ -66,6 +67,51 @@ function cleanMessageContent(content: string): string {
     if (cleaned) return cleaned;
   }
   return content;
+}
+
+function MarkdownMessage({ content, isUser }: { content: string; isUser: boolean }) {
+  const cleaned = cleanMessageContent(content);
+  if (!cleaned.trim()) {
+    return (
+      <p className="text-sm italic opacity-60">
+        [No text content returned by this legacy turn — inspect Technical Details below.]
+      </p>
+    );
+  }
+
+  if (isUser) {
+    return <p className="text-sm whitespace-pre-wrap leading-relaxed">{cleaned}</p>;
+  }
+
+  return (
+    <div className="text-sm leading-relaxed text-slate-800 break-words">
+      <ReactMarkdown
+        components={{
+          p: ({ children }) => <p className="mb-2 last:mb-0 leading-relaxed">{children}</p>,
+          strong: ({ children }) => <strong className="font-semibold text-slate-900">{children}</strong>,
+          em: ({ children }) => <em className="italic text-slate-800">{children}</em>,
+          ul: ({ children }) => <ul className="list-disc pl-5 my-2 space-y-1">{children}</ul>,
+          ol: ({ children }) => <ol className="list-decimal pl-5 my-2 space-y-1">{children}</ol>,
+          li: ({ children }) => <li className="leading-relaxed pl-0.5">{children}</li>,
+          blockquote: ({ children }) => (
+            <blockquote className="border-l-3 border-emerald-500 pl-3 italic text-slate-700 my-2 bg-emerald-50/40 py-1 rounded-r">
+              {children}
+            </blockquote>
+          ),
+          code: ({ children }) => (
+            <code className="bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded text-xs font-mono">
+              {children}
+            </code>
+          ),
+          h1: ({ children }) => <h1 className="text-base font-bold text-slate-900 my-2">{children}</h1>,
+          h2: ({ children }) => <h2 className="text-sm font-bold text-slate-900 my-1.5">{children}</h2>,
+          h3: ({ children }) => <h3 className="text-sm font-semibold text-slate-900 my-1">{children}</h3>,
+        }}
+      >
+        {cleaned}
+      </ReactMarkdown>
+    </div>
+  );
 }
 
 export default function ChatWorkspace({ userId }: Props) {
@@ -374,11 +420,7 @@ export default function ChatWorkspace({ userId }: Props) {
                     </span>
                   </div>
 
-                  <p className="text-sm whitespace-pre-wrap leading-relaxed">
-                    {m.content?.trim()
-                      ? cleanMessageContent(m.content)
-                      : "[No text content returned by this legacy turn — inspect Technical Details below.]"}
-                  </p>
+                  <MarkdownMessage content={m.content} isUser={isUser} />
 
                   {/* Single Best Therapist Recommendation + Why-Log on Critical Situations */}
                   {!isUser && m.therapist_recommendation && (
