@@ -1,36 +1,52 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Frontend: Multi-Agent LLM Routing & Memory Explorer
 
-## Getting Started
+The frontend is a modern web application built with **Next.js 16 (App Router)**, **Tailwind CSS**, and **Lucide React**. It provides real-time interaction with the multi-agent routing system, memory inspection, and clinician discovery.
 
-First, run the development server:
+---
+
+## 🖥️ User Interface Workspaces
+
+1. **Chat Workspace (`components/ChatWorkspace.tsx`)**:
+   - Interactive conversation interface with real-time model routing indicators.
+   - Shows active model, response latency, and token consumption per message.
+   - Automatically surfaces clinician recommendations when distress or matching intent is triggered.
+
+2. **Multi-Tier Memory Explorer (`components/MemoryExplorer.tsx`)**:
+   - **Working Memory:** View live conversation context and session state.
+   - **Episodic Memory:** Browse conversation summaries and temporal topics.
+   - **Semantic Memory:** Inspect extracted personal facts, insights, and vector similarity scores.
+   - **User Preferences:** Configure preferred language, therapeutic approach, budget, and modality.
+   - **Retrieval Logs:** Audit every semantic search query, latency, and hit count.
+
+3. **Observability Dashboard (`components/ObservabilityDashboard.tsx`)**:
+   - Real-time performance analytics including p50/p95 latency metrics, model routing breakdown, and token usage statistics.
+
+4. **Therapist Match Directory (`components/TherapistDiscovery.tsx`)**:
+   - Search and filter candidate clinician profiles by approach, language, modality, and budget.
+   - Review match rationale and compatibility breakdowns.
+
+---
+
+## 🛠️ Local Development
+
+### Installation & Run
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# Install dependencies
+npm install
+
+# Start development server
+npm run dev -- -p 3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) to view the application.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Production Build
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+# Create optimized production build
+npm run build
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+# Start production server locally
+npm run start
+```
