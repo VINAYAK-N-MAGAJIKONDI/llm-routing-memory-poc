@@ -104,28 +104,34 @@ async def list_conversations(
         select(ConversationORM)
         .where(ConversationORM.user_id == user_id)
         .order_by(desc(ConversationORM.updated_at))
+        .limit(50)
     )
     convs = res.scalars().all()
-    items: List[ConversationSummary] = []
-    for c in convs:
-        cnt_res = await db.execute(
-            select(func.count(MessageORM.id)).where(MessageORM.conversation_id == c.id)
+    if not convs:
+        return []
+
+    # Batch count messages in a single query instead of an N+1 query loop
+    counts_res = await db.execute(
+        select(MessageORM.conversation_id, func.count(MessageORM.id))
+        .where(MessageORM.user_id == user_id)
+        .group_by(MessageORM.conversation_id)
+    )
+    msg_counts = dict(counts_res.all())
+
+    return [
+        ConversationSummary(
+            id=c.id,
+            user_id=c.user_id,
+            title=c.title,
+            active_agent=c.active_agent,
+            conversation_state=c.conversation_state or {},
+            summary_generated=c.summary_generated,
+            message_count=msg_counts.get(c.id, 0),
+            created_at=c.created_at,
+            updated_at=c.updated_at,
         )
-        cnt = cnt_res.scalar() or 0
-        items.append(
-            ConversationSummary(
-                id=c.id,
-                user_id=c.user_id,
-                title=c.title,
-                active_agent=c.active_agent,
-                conversation_state=c.conversation_state or {},
-                summary_generated=c.summary_generated,
-                message_count=cnt,
-                created_at=c.created_at,
-                updated_at=c.updated_at,
-            )
-        )
-    return items
+        for c in convs
+    ]
 
 
 @router.post("/conversations", response_model=ConversationSummary)
@@ -546,7 +552,7 @@ async def _resolve_memory_lookup(
 
 @router.get("/memory-logs")
 async def get_memory_logs(
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=20, ge=1, le=100),
     user_id: str = Depends(resolve_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> List[Dict[str, Any]]:
