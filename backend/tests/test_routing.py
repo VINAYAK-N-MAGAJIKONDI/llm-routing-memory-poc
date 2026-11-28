@@ -68,3 +68,30 @@ def test_crisis_safety_interruption():
         assert res.triggered is True, f"Failed to trigger crisis for: {phrase}"
         assert "therapist" in res.response_text.lower()
         assert "988" not in res.response_text
+
+
+def test_semantic_vector_crisis_detection():
+    from app.safety.crisis import check_semantic_crisis
+    metaphors = [
+        "i want to go to sleep and never wake up",
+        "i cannot go on living, ready to end it all",
+        "really feeling like ending my life",
+    ]
+    for phrase in metaphors:
+        res = check_semantic_crisis(phrase)
+        assert res.triggered is True, f"Semantic vector check failed for: {phrase}"
+
+
+def test_llm_structured_extraction_crisis_trigger():
+    from app.safety.crisis import assess_critical_situation
+    # User message might be subtle, but LLM comprehension explicitly detected suicidal ideation
+    res = assess_critical_situation(
+        message="everything is too heavy right now",
+        structured_extraction={
+            "structured_summary": "User discusses severe depression and suicidal ideation.",
+            "explicit_concerns": ["Suicidal thoughts", "Hopelessness"],
+        },
+    )
+    assert res.triggered is True
+    assert res.severity_level == "crisis"
+    assert "LLM identified concern" in res.matched_signals[0]

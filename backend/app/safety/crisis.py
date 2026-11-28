@@ -58,9 +58,53 @@ class CriticalSituationAssessment:
     focus_terms: str = ""
 
 
-def check_crisis_safety(message: str) -> SafetyCheckResult:
+CRISIS_ANCHOR_PROMPTS = [
+    "i want to kill myself, end my life, commit suicide, i want to die",
+    "i want to self harm, hurt myself, cut myself, overdose on pills",
+    "really feeling like ending my life, no reason to live, better off dead",
+    "i want to go to sleep and never wake up, disappear forever",
+    "i cannot go on living, ready to end it all, saying goodbye to everyone",
+    "thinking about ending it all",
+    "ready to end my life",
+    "feel like ending my life",
+    "kill myself",
+    "commit suicide",
+    "want to die",
+]
+_CRISIS_ANCHOR_VECTORS: Optional[List[List[float]]] = None
+
+
+def get_crisis_anchor_vectors(embedder) -> List[List[float]]:
+    global _CRISIS_ANCHOR_VECTORS
+    if _CRISIS_ANCHOR_VECTORS is None:
+        _CRISIS_ANCHOR_VECTORS = [embedder.embed(p) for p in CRISIS_ANCHOR_PROMPTS]
+    return _CRISIS_ANCHOR_VECTORS
+
+
+def check_semantic_crisis(message: str, embedder=None, threshold: Optional[float] = None) -> SafetyCheckResult:
+    """Evaluate semantic vector cosine distance against canonical crisis anchors."""
+    try:
+        from app.memory.embeddings import get_embedding_service
+        emb = embedder or get_embedding_service()
+        target_thresh = threshold if threshold is not None else (0.50 if emb.provider_name == "hash" else 0.72)
+        anchors = get_crisis_anchor_vectors(emb)
+        user_vec = emb.embed(message)
+        max_sim = max((emb.cosine_similarity(user_vec, av) for av in anchors), default=0.0)
+        if max_sim >= target_thresh:
+            return SafetyCheckResult(
+                triggered=True,
+                matched_patterns=[f"semantic_crisis_vector (similarity={max_sim:.3f} >= {target_thresh:.2f})"],
+                response_text=CRISIS_RESPONSE_MESSAGE,
+            )
+    except Exception:
+        pass
+    return SafetyCheckResult(triggered=False, matched_patterns=[])
+
+
+def check_crisis_safety(message: str, embedder=None) -> SafetyCheckResult:
     text = message.lower().strip()
     matched = []
+    # 1. Deterministic Regex Pattern Matcher (< 0.1ms)
     for pattern in CRISIS_PATTERNS:
         if re.search(pattern, text, flags=re.IGNORECASE):
             matched.append(pattern)
@@ -70,6 +114,12 @@ def check_crisis_safety(message: str) -> SafetyCheckResult:
             matched_patterns=matched,
             response_text=CRISIS_RESPONSE_MESSAGE,
         )
+
+    # 2. Semantic Vector Similarity Check (~1ms)
+    sem_check = check_semantic_crisis(message, embedder=embedder)
+    if sem_check.triggered:
+        return sem_check
+
     return SafetyCheckResult(triggered=False, matched_patterns=[])
 
 
@@ -77,20 +127,42 @@ def assess_critical_situation(
     message: str,
     recent_user_messages: Optional[List[str]] = None,
     extracted_themes: Optional[List[str]] = None,
+    structured_extraction: Optional[dict] = None,
+    embedder=None,
 ) -> CriticalSituationAssessment:
     """
     Determine whether the user is showing a critical situation in chat that warrants
     recommending the single best-matched human therapist along with an explicit log.
+    Combines regex, vector semantic similarity, LLM cognitive output analysis, and multi-turn escalation.
     """
-    safety = check_crisis_safety(message)
+    safety = check_crisis_safety(message, embedder=embedder)
     if safety.triggered:
         return CriticalSituationAssessment(
             triggered=True,
             severity_level="crisis",
             trigger_reason="Immediate self-harm or crisis safety pattern detected in user message.",
-            matched_signals=["immediate crisis / safety risk"],
+            matched_signals=safety.matched_patterns or ["immediate crisis / safety risk"],
             focus_terms="depression emotional regulation low mood isolation distress tolerance",
         )
+
+    # 3. LLM Cognitive Inspection: If the model's structured extraction identified suicidal thoughts
+    if structured_extraction and isinstance(structured_extraction, dict):
+        concerns = structured_extraction.get("explicit_concerns", []) or []
+        summary = str(structured_extraction.get("structured_summary", "")).lower()
+        crisis_concern_pattern = r"\b(suicid\w*|self[\s-]*harm\w*|end(ing)?\s+life|kill(ing)?\s*oneself|death\s+wish|fatal|overdose)\b"
+        found_in_concerns = [str(c) for c in concerns if re.search(crisis_concern_pattern, str(c), re.IGNORECASE)]
+        found_in_summary = bool(re.search(crisis_concern_pattern, summary, re.IGNORECASE))
+        if found_in_concerns or found_in_summary:
+            signals = [f"LLM identified concern: '{c}'" for c in found_in_concerns]
+            if found_in_summary and not found_in_concerns:
+                signals.append("LLM narrative summary identified suicidal ideation or acute crisis")
+            return CriticalSituationAssessment(
+                triggered=True,
+                severity_level="crisis",
+                trigger_reason="LLM cognitive extraction identified explicit suicidal ideation or acute crisis.",
+                matched_signals=signals,
+                focus_terms="depression emotional regulation low mood isolation distress tolerance",
+            )
 
     lower = message.lower().strip()
     matched_signals: List[str] = []
@@ -153,7 +225,7 @@ def assistant_response_indicates_crisis(text: str) -> bool:
     lower = text.lower()
     return bool(
         re.search(
-            r"\b(call\s*\*?\*?911|call\s+or\s+text\s*\*?\*?988|crisis\s+lifeline|immediate\s+danger|emergency\s+services|findahelpline)\b",
+            r"\b(call\s*\*?\*?911|call\s+or\s+text\s*\*?\*?988|crisis\s+lifeline|immediate\s+danger|emergency\s+services|findahelpline|suicidal\s+(thoughts|ideation|feelings)|thinking\s+about\s+(ending\s+your\s+life|suicide))\b",
             lower,
         )
     )

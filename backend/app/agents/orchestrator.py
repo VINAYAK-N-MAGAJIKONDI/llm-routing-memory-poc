@@ -433,15 +433,19 @@ class MindCareOrchestrator:
             message=req.message,
             recent_user_messages=[m.content for m in working_msgs if m.role == "user"],
             extracted_themes=(structured_extraction or {}).get("themes") if structured_extraction else None,
+            structured_extraction=structured_extraction,
+            embedder=self.rec_engine.embedder,
         )
         # If the LLM itself recognized an emergency/self-harm risk on a subtle/misspelled phrasing,
         # normalize the reply to our single concise message + trigger therapist matching.
         if not critical.triggered and assistant_response_indicates_crisis(response_text):
-            response_text = CRISIS_RESPONSE_MESSAGE
-            assistant_msg.content = response_text
-            critical = assess_critical_situation("suicide")
+            critical = assess_critical_situation("suicide", embedder=self.rec_engine.embedder)
             critical.trigger_reason = "LLM safety signal detected acute self-harm or crisis risk in conversation."
             critical.matched_signals = ["llm-detected crisis risk"]
+
+        if critical.triggered and critical.severity_level == "crisis":
+            response_text = CRISIS_RESPONSE_MESSAGE
+            assistant_msg.content = response_text
 
         therapist_rec: Optional[ChatTherapistRecommendation] = None
         if critical.triggered and critical.severity_level is not None:
