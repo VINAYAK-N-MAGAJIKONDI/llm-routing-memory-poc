@@ -31,6 +31,18 @@ async def ensure_initialized() -> None:
     async with _init_lock:
         if _db_initialized:
             return
+        # Fast path: check if DB already has therapists and users created (skips 2-3s of slow DDL on serverless cold starts)
+        try:
+            from sqlalchemy import text
+            factory = get_session_factory()
+            async with factory() as db:
+                res = await db.execute(text("SELECT 1 FROM therapists LIMIT 1"))
+                if res.scalar_one_or_none() is not None:
+                    _db_initialized = True
+                    return
+        except Exception:
+            pass  # Fall back to full init_db if tables aren't created yet
+
         await init_db()
         factory = get_session_factory()
         async with factory() as db:

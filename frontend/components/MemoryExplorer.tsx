@@ -26,20 +26,27 @@ export default function MemoryExplorer({ userId }: Props) {
   const [searchResults, setSearchResults] = useState<Awaited<ReturnType<typeof api.searchMemories>> | null>(null);
   const [prefKey, setPrefKey] = useState("preferred_language");
   const [prefVal, setPrefVal] = useState("English");
+  const [loading, setLoading] = useState(true);
 
   const loadAll = useCallback(async () => {
-    const [m, c, l] = await Promise.all([
-      api.listMemories(userId),
-      api.listConversations(userId),
-      api.getMemoryLogs(userId),
-    ]);
-    setMemories(m);
-    setConversations(c);
-    setRetrievalLogs(l);
+    setLoading(true);
+    try {
+      const [m, c, l] = await Promise.all([
+        api.listMemories(userId),
+        api.listConversations(userId),
+        api.getMemoryLogs(userId),
+      ]);
+      setMemories(m);
+      setConversations(c);
+      setRetrievalLogs(l);
+    } finally {
+      setLoading(false);
+    }
   }, [userId]);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
     Promise.all([
       api.listMemories(userId),
       api.listConversations(userId),
@@ -51,7 +58,10 @@ export default function MemoryExplorer({ userId }: Props) {
         setConversations(c);
         setRetrievalLogs(l);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -106,7 +116,7 @@ export default function MemoryExplorer({ userId }: Props) {
           onClick={loadAll}
           className="flex items-center gap-1.5 text-xs font-medium bg-white border border-slate-200 px-3 py-2 rounded-xl hover:bg-slate-50 cursor-pointer"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           Refresh
         </button>
       </div>
@@ -170,7 +180,15 @@ export default function MemoryExplorer({ userId }: Props) {
       </div>
 
       {/* Tab Content */}
-      <div className="bg-white border border-emerald-900/10 rounded-2xl p-4 shadow-xs text-xs space-y-3">
+      {loading && memories === null ? (
+        <div className="bg-white border border-emerald-900/10 rounded-2xl p-6 shadow-xs space-y-3 animate-pulse">
+          <div className="h-5 bg-slate-100 rounded-lg w-1/3" />
+          <div className="h-16 bg-slate-100 rounded-xl" />
+          <div className="h-16 bg-slate-100 rounded-xl" />
+          <div className="h-16 bg-slate-100 rounded-xl" />
+        </div>
+      ) : (
+        <div className="bg-white border border-emerald-900/10 rounded-2xl p-4 shadow-xs text-xs space-y-3">
         {tab === "working" && (
           <div className="space-y-2.5">
             {conversations.map((c) => (
@@ -355,6 +373,7 @@ export default function MemoryExplorer({ userId }: Props) {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

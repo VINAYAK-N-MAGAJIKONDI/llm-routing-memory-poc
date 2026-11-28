@@ -57,9 +57,16 @@ def _to_profile(t: TherapistORM) -> TherapistProfile:
     )
 
 
+_therapists_seeded_cache: bool = False
+
+
 async def ensure_therapists_seeded(db: AsyncSession, embedder: Optional[EmbeddingService] = None) -> int:
+    global _therapists_seeded_cache
+    if _therapists_seeded_cache:
+        return 0
     res = await db.execute(select(TherapistORM).limit(1))
     if res.scalar_one_or_none() is not None:
+        _therapists_seeded_cache = True
         return 0
     emb = embedder or get_embedding_service()
     for item in FICTIONAL_THERAPISTS:

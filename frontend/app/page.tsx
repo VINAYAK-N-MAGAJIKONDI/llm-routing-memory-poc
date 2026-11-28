@@ -96,10 +96,18 @@ export default function HomePage() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
-        {section === "chat" && <ChatWorkspace userId={userId} />}
-        {section === "observability" && <ObservabilityDashboard userId={userId} />}
-        {section === "memory" && <MemoryExplorer userId={userId} />}
-        {section === "playground" && <SystemPlayground userId={userId} />}
+        <div className={section === "chat" ? "block" : "hidden"}>
+          <ChatWorkspace userId={userId} />
+        </div>
+        <div className={section === "observability" ? "block" : "hidden"}>
+          <ObservabilityDashboard userId={userId} />
+        </div>
+        <div className={section === "memory" ? "block" : "hidden"}>
+          <MemoryExplorer userId={userId} />
+        </div>
+        <div className={section === "playground" ? "block" : "hidden"}>
+          <SystemPlayground userId={userId} />
+        </div>
       </main>
     </div>
   );

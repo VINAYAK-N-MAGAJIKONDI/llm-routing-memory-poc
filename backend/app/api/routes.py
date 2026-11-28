@@ -327,14 +327,18 @@ async def list_memories(
         select(EpisodicMemoryORM)
         .where(EpisodicMemoryORM.user_id == user_id)
         .order_by(desc(EpisodicMemoryORM.created_at))
+        .limit(50)
     )
     sem_res = await db.execute(
         select(SemanticMemoryORM)
         .where(SemanticMemoryORM.user_id == user_id)
         .order_by(desc(SemanticMemoryORM.created_at))
+        .limit(100)
     )
     pref_res = await db.execute(
-        select(UserPreferenceORM).where(UserPreferenceORM.user_id == user_id)
+        select(UserPreferenceORM)
+        .where(UserPreferenceORM.user_id == user_id)
+        .limit(50)
     )
     return {
         "episodic": [
@@ -621,12 +625,18 @@ async def observability_summary(
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     logs_res = await db.execute(
-        select(ModelExecutionLogORM).where(ModelExecutionLogORM.user_id == user_id)
+        select(ModelExecutionLogORM)
+        .where(ModelExecutionLogORM.user_id == user_id)
+        .order_by(desc(ModelExecutionLogORM.created_at))
+        .limit(200)
     )
     logs = logs_res.scalars().all()
 
     mem_res = await db.execute(
-        select(MemoryRetrievalLogORM).where(MemoryRetrievalLogORM.user_id == user_id)
+        select(MemoryRetrievalLogORM)
+        .where(MemoryRetrievalLogORM.user_id == user_id)
+        .order_by(desc(MemoryRetrievalLogORM.created_at))
+        .limit(200)
     )
     mem_logs = mem_res.scalars().all()
 

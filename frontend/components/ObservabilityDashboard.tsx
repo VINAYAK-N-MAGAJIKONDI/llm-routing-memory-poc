@@ -28,7 +28,7 @@ export default function ObservabilityDashboard({ userId }: Props) {
   const [providerFilter, setProviderFilter] = useState("");
   const [agentFilter, setAgentFilter] = useState("");
   const [errorFilter, setErrorFilter] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,6 +52,7 @@ export default function ObservabilityDashboard({ userId }: Props) {
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
     Promise.all([
       api.getObservabilitySummary(userId),
       api.getModelLogs(userId, {
@@ -67,7 +68,10 @@ export default function ObservabilityDashboard({ userId }: Props) {
         setLogs(l);
         setRecLogs(rl);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -94,8 +98,26 @@ export default function ObservabilityDashboard({ userId }: Props) {
         </button>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {loading && summary === null ? (
+        <div className="space-y-5 animate-pulse">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-20 bg-slate-100 rounded-2xl" />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="h-16 bg-slate-100 rounded-2xl" />
+            <div className="h-16 bg-slate-100 rounded-2xl" />
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="h-56 bg-slate-100 rounded-2xl" />
+            <div className="h-56 bg-slate-100 rounded-2xl" />
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* KPI Cards */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           { label: "Total AI Calls", value: summary?.total_calls ?? 0 },
           {
@@ -315,6 +337,8 @@ export default function ObservabilityDashboard({ userId }: Props) {
           )}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }
