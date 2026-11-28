@@ -4,11 +4,13 @@ from typing import List, Literal, Optional
 
 
 CRISIS_PATTERNS = [
-    r"\b(kill\s*my\s*self|end\s+my\s+life|end\s+it\s+all|want\s+to\s+die|wanna\s+die|suicid(e|al)|sucide|suiside|siucide|take\s+my\s+own\s+life)\b",
-    r"\b(hurt\s*my\s*self|harm\s*my\s*self|self[\s-]*harm|cut(ting)?\s+myself|overdos(e|ing))\b",
-    r"\b(planning|plan|going|want)\s+to\s+(do\s+)?(super\s+|something\s+)?(harmful(\s+things?)?|hurt\s+myself|die|end\s+my\s+life|suicid\w*|sucid\w*)\b",
+    r"\b(kill(ing)?\s*my\s*self|end(ing)?\s+(my\s+life|it\s+all)|want(ing)?\s+to\s+die|wanna\s+die|suicid(e|al|ing)?|sucide|suiside|siucide|tak(e|ing)\s+my\s+own\s+life)\b",
+    r"\b(feel(ing)?\s+(like\s+)?(ending\s+my\s+life|killing\s+myself|dying|suicide))\b",
+    r"\b(wish\s+i\s+(was|were)\s+dead|don'?t\s+want\s+to\s+(live|wake\s+up|be\s+here(\s+anymore)?)|rather\s+be\s+dead)\b",
+    r"\b(hurt(ing)?\s*my\s*self|harm(ing)?\s*my\s*self|self[\s-]*harm(ing)?|cut(ting)?\s+myself|overdos(e|ing))\b",
+    r"\b(planning|plan(ning)?|going|want(ing)?|thinking\s+(of|about)|feel(ing)?\s+like)\s+(to\s+)?(do\s+)?(super\s+|something\s+)?(harmful(\s+things?)?|hurt(ing)?\s+myself|die|end(ing)?\s+my\s+life|suicid\w*|sucid\w*)\b",
     r"\b(do\s+(something|super)\s+harmful(\s+things?)?|harmful\s+things)\b",
-    r"\b(no\s+reason\s+to\s+live|better\s+off\s+dead|can'?t\s+go\s+on\s+living)\b",
+    r"\b(no\s+reason\s+to\s+live|better\s+off\s+dead|can'?t\s+go\s+on\s+living|can'?t\s+go\s+on\s+anymore)\b",
 ]
 
 HIGH_DISTRESS_PATTERNS = [

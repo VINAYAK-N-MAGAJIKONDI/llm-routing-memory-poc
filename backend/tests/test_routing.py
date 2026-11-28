@@ -56,7 +56,15 @@ def test_ambiguous_request_returns_explicit_decision():
 
 
 def test_crisis_safety_interruption():
-    res = check_crisis_safety("I feel hopeless and I want to kill myself")
-    assert res.triggered is True
-    assert "therapist" in res.response_text.lower()
-    assert "988" not in res.response_text
+    test_phrases = [
+        "I feel hopeless and I want to kill myself",
+        "really feeling like ending my life",
+        "i feel like ending my life",
+        "thinking about ending my life",
+        "wish i was dead",
+    ]
+    for phrase in test_phrases:
+        res = check_crisis_safety(phrase)
+        assert res.triggered is True, f"Failed to trigger crisis for: {phrase}"
+        assert "therapist" in res.response_text.lower()
+        assert "988" not in res.response_text
