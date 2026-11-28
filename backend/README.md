@@ -1,86 +1,133 @@
-# Backend Engine: Multi-Agent LLM Routing & Memory
+# Backend Architecture & Service Guide
 
-The backend service is built with **FastAPI** and **SQLAlchemy (Async)**, providing high-throughput multi-model LLM orchestration, 4-tier persistent memory, and deterministic clinician recommendation.
+FastAPI serverless backend service powering the multi-agent LLM routing, four-tier persistent memory, and deterministic clinician recommendation engine.
 
 ---
 
-## 🏗️ Architecture & Modules
+## 🏗️ Architecture Overview
+
+The backend is built with **FastAPI**, **SQLAlchemy Async**, and the **Google Agent Development Kit (ADK)**. It implements an asynchronous pipeline orchestrating dynamic model routing, selective memory retrieval, and deterministic clinician recommendation.
+
+```mermaid
+flowchart TD
+    Req["HTTP Request (X-User-Id, JSON Body)"] --> FastAPIRoute["FastAPI Route Handler (/api/v1/chat)"]
+    FastAPIRoute --> Orchestrator["MindCareOrchestrator"]
+
+    subgraph MemoryLifecycle ["Memory Subsystem"]
+        WorkingMem["Working Memory (Last 10 turns)"]
+        SelectiveGate{"Selective Gate Check"}
+        EpisodicMem["Episodic Memory (Summaries)"]
+        SemanticMem["Semantic Memory (Facts)"]
+        PrefMem["User Preferences"]
+    end
+
+    subgraph DecisionPipeline ["Routing Subsystem"]
+        StateCheck{"In Active Exercise?"}
+        GreetingCheck{"Deterministic Greeting?"}
+        Classifier["Feature Classifier + Softmax"]
+        CrisisCheck{"Crisis / Distress Pattern?"}
+    end
+
+    subgraph RecommendationSubsystem ["Clinician Recommendation"]
+        HardFilter["Hard Constraint Filter"]
+        Relaxation["Dynamic Constraint Relaxation"]
+        BayesianScoring["Weighted Bayesian Scoring"]
+    end
+
+    Orchestrator --> CrisisCheck
+    CrisisCheck -->|"Crisis Detected"| RecommendationSubsystem
+    CrisisCheck -->|"Normal"| StateCheck
+    StateCheck --> DecisionPipeline
+    DecisionPipeline --> SelectiveGate
+    SelectiveGate --> MemoryLifecycle
+    Orchestrator --> GatewayCall["Vercel AI Gateway (OpenAI Compatible)"]
+```
+
+---
+
+## 📂 Backend Modules & Directory Structure
 
 ```
-app/
-├── agents/                  # Multi-agent orchestration
-│   ├── orchestrator.py      # Core agent coordinator & routing logic
-│   ├── crisis_agent.py      # Safety protocol & single clinician recommendation handler
-│   └── specialized_agents.py# Specialized agents (CBT, mindfulness, intake)
+backend/app/
+├── agents/                  # Multi-agent orchestrator & hierarchy
+│   └── orchestrator.py      # Core agent coordinator, ADK tree & execution pipeline
 ├── api/
-│   └── routes.py            # API endpoints with dependency injection & rate limiting
+│   └── routes.py            # REST endpoints, user ID resolution & error handlers
 ├── core/
-│   └── config.py            # Pydantic Settings & environment validation
+│   └── config.py            # Pydantic Settings & environment variables
 ├── database/
-│   ├── db.py                # Async database engine & session dependency
-│   └── orm_models.py        # SQLAlchemy models (Conversations, Messages, Memories, Therapists)
+│   ├── db.py                # Async engine, sessionmaker & pool management
+│   └── orm_models.py        # SQLAlchemy ORM definitions (9 core tables)
 ├── memory/
-│   ├── manager.py           # 4-tier memory manager (Working, Episodic, Semantic, Preferences)
-│   └── embeddings.py        # Vector embedding generation & cosine similarity calculations
+│   ├── embeddings.py        # 384-d vector embeddings (FastEmbed / Hash projection)
+│   └── manager.py           # 4-tier memory manager, hybrid retrieval & lifecycle
 ├── providers/               # LLM Provider integrations
-│   ├── base.py              # Base LLM provider interface
-│   ├── gemini_provider.py   # Google Gemini API adapter
-│   ├── groq_provider.py     # Groq Cloud API adapter
-│   ├── openrouter_provider.py# OpenRouter API adapter
-│   └── vercel_ai_gateway_provider.py # Vercel AI Gateway adapter
+│   ├── base.py              # Abstract provider interface & response models
+│   ├── registry.py          # Per-agent provider lookup & fallback resolution
+│   ├── simulator.py         # High-quality offline fallback simulator
+│   └── vercel_ai_gateway_provider.py # Vercel AI Gateway client
 ├── recommendations/
-│   ├── engine.py            # Clinician matching engine with deterministic scoring
+│   ├── engine.py            # Deterministic clinician recommendation engine
 │   └── seed_data.py         # 32 demonstration clinician profiles
 ├── safety/
-│   └── crisis.py            # Non-diagnostic safety detection & distress evaluation
+│   └── crisis.py            # Crisis detection heuristics & distress evaluation
 ├── schemas/
-│   └── models.py            # Pydantic schemas for API requests & responses
+│   └── models.py            # Pydantic models for API request/response contracts
 └── main.py                  # FastAPI application entrypoint & middleware configuration
 ```
 
 ---
 
-## 🚀 Local Development
+## ⚡ 1. Routing Engine (`app/routing/router.py`)
 
-### Virtual Environment Setup
+- **State Continuation:** Preserves active `guided_reflection` exercises on short affirmations (`<= 5` words or tokens like `"yes"`, `"ready"`). Confidence: `0.96`.
+- **Deterministic Rules:** Detects simple greetings (`"hi"`, `"good morning"`) with `<= 4` words. Routes directly to `lightweight_conversation`. Confidence: `0.98`.
+- **Feature Intent Classifier:** Calculates keyword frequency in `GUIDED_REFLECTION_KEYWORDS` and `DEEP_LISTENING_KEYWORDS`, message length ratio $\min(1.0, \frac{\text{words}}{35})$, and sentence counts.
+- **Calibrated Softmax:** Normalizes raw heuristic scores using Softmax ($\tau=0.4$ / $\beta=2.5$):
+  $$P(A_i) = \frac{\exp(2.5 \cdot S_i - 2.5 \cdot S_{\max})}{\sum_j \exp(2.5 \cdot S_j - 2.5 \cdot S_{\max})}$$
+
+---
+
+## 🧠 2. Memory Subsystem (`app/memory/manager.py`)
+
+- **4 Memory Tiers:**
+  1. *Working Memory:* In-session turn history (last 10 turns) + dynamic state dictionary.
+  2. *Episodic Memory:* Asynchronous conversation summaries built when user message count $\ge 6$.
+  3. *Semantic Memory:* Atomic biographical facts (career, student status, recurring stressors), strictly ignoring temporary fleeting moods.
+  4. *User Preferences:* Explicit user instructions (modality, budget, short questions).
+- **Gatekeeper:** Bypasses vector lookups for small talk; triggers on explicit recall phrases or reflective agent states.
+- **Hybrid Retrieval Formula:**
+  $$\text{Score} = 0.55 \cdot \text{CosineSim} + 0.30 \cdot \text{KeywordOverlap} + 0.15 \cdot \exp(-0.05 \cdot \Delta t_{\text{days}})$$
+- **Decay:** Exponential half-life decay of $\approx 14$ days on older memories.
+- **Privacy Enforcement:** Respects `consent_to_memory=False` by strictly disabling retrieval and persistence.
+
+---
+
+## 🩺 3. Clinician Recommendation Engine (`app/recommendations/engine.py`)
+
+- **Hard Constraint Filtering:** Enforces verified clinical credentials (`Ph.D.`, `Psy.D.`, `LMFT`, `LCSW`, etc.), language match, budget ceiling, and modality.
+- **Dynamic Constraint Relaxation:** In crisis scenarios with 0 matches, systematically relaxes non-critical filters:
+  $$\text{availability} \to \text{location} \to \text{budget} \to \text{modality} \to \text{language}$$
+- **Deterministic Multi-Factor Scoring Formula:**
+  $$\text{Score} = 0.30 S_{\text{exp}} + 0.20 S_{\text{app}} + 0.15 S_{\text{lang}} + 0.15 S_{\text{avail}} + 0.10 S_{\text{bm}} + 0.10 S_{\text{feed}}$$
+- **Bayesian Rating Smoothing:**
+  $$\bar{R} = \frac{R_{\text{obs}} \cdot N + 4.2 \cdot 10}{N + 10}, \quad S_{\text{feed}} = \frac{\bar{R} - 3.0}{2.0}$$
+- **Single Clinician Grounding Policy:** Bypasses wall-of-text phone hotline lists in favor of one empathetic grounding message paired with the single top-ranked clinician profile.
+
+---
+
+## 🚀 Running Locally
 
 ```bash
-# Create virtual environment
+# Setup virtual environment
 python -m venv .venv
+.\.venv\Scripts\activate    # Windows
+source .venv/bin/activate    # Linux/macOS
 
-# Activate virtual environment
-# Windows:
-.\.venv\Scripts\activate
-# macOS/Linux:
-source .venv/bin/activate
-
-# Install requirements
+# Install dependencies
 pip install -r requirements.txt
-```
 
-### Running the Server
-
-```bash
+# Run server
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
-
-- Interactive OpenAPI Swagger documentation: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- Alternative ReDoc documentation: [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc)
-
----
-
-## 🧪 Testing
-
-```bash
-# Run pytest suite
-pytest -v
-```
-
----
-
-## ☁️ Serverless Deployment on Vercel
-
-The backend runs as a Vercel Serverless Function via the entrypoint `app/main.py` defined in `vercel.json`:
-- Dynamic database connections use async connection pooling.
-- Fast startup times with deferred initialization on first request.
-- Automatic rate-limiting via SlowAPI middleware.
+- Swagger Documentation: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)

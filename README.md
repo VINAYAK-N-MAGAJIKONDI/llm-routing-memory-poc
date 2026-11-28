@@ -12,235 +12,639 @@ A production-ready technical proof-of-concept demonstrating **intelligent multi-
 ## 📑 Table of Contents
 1. [End-to-End System Architecture](#-end-to-end-system-architecture)
 2. [Deep Dive: Intelligent Multi-Model Routing Engine](#-deep-dive-intelligent-multi-model-routing-engine)
+   - [2.1 Multi-Agent Hierarchy & ADK Orchestration](#21-multi-agent-hierarchy--adk-orchestration)
+   - [2.2 Four-Stage Decision Pipeline](#22-four-stage-decision-pipeline)
+   - [2.3 Feature-Based Intent Classification & Softmax Calibration](#23-feature-based-intent-classification--softmax-calibration)
+   - [2.4 Resilient Multi-Tier Provider Fallback](#24-resilient-multi-tier-provider-fallback)
 3. [Deep Dive: Four-Tier Persistent Memory System](#-deep-dive-four-tier-persistent-memory-system)
+   - [3.1 Four-Tier Memory Architecture & Data Models](#31-four-tier-memory-architecture--data-models)
+   - [3.2 Selective Retrieval Gatekeeper & Consent Gating](#32-selective-retrieval-gatekeeper--consent-gating)
+   - [3.3 Hybrid Vector, Keyword & Exponential Recency Algorithm](#33-hybrid-vector-keyword--exponential-recency-algorithm)
+   - [3.4 Embedding Subsystem: Dense Vectors & N-Gram Hash Fallback](#34-embedding-subsystem-dense-vectors--n-gram-hash-fallback)
+   - [3.5 Memory Consolidation, Fact Extraction & Lifecycle](#35-memory-consolidation-fact-extraction--lifecycle)
 4. [Deep Dive: Clinician Recommendation & Safety Engine](#-deep-dive-clinician-recommendation--safety-engine)
-5. [Repository Structure](#-repository-structure)
-6. [Local Development Setup](#-local-development-setup)
-7. [Environment Variables Reference](#-environment-variables-reference)
-8. [Production Deployment & CI/CD](#-production-deployment--cicd)
-9. [API Endpoints Reference](#-api-endpoints-reference)
+   - [4.1 Dual-Mode Operation: Directory Matching vs. Critical In-Chat Recommendation](#41-dual-mode-operation-directory-matching-vs-critical-in-chat-recommendation)
+   - [4.2 Multi-Tier Distress & Safety Assessment Pipeline](#42-multi-tier-distress--safety-assessment-pipeline)
+   - [4.3 Hard Constraint Filtering & Credential Verification](#43-hard-constraint-filtering--credential-verification)
+   - [4.4 Prioritized Dynamic Constraint Relaxation (Crisis Fail-Safe)](#44-prioritized-dynamic-constraint-relaxation-crisis-fail-safe)
+   - [4.5 Deterministic Weighted Compatibility Scoring Formula & Bayesian Smoothing](#45-deterministic-weighted-compatibility-scoring-formula--bayesian-smoothing)
+   - [4.6 Single Empathetic Recommendation Policy (Zero Hotline Dumps)](#46-single-empathetic-recommendation-policy-zero-hotline-dumps)
+5. [Database Architecture & Entity Relationships](#-database-architecture--entity-relationships)
+6. [Repository Structure](#-repository-structure)
+7. [Local Development Setup](#-local-development-setup)
+8. [Environment Variables Reference](#-environment-variables-reference)
+9. [Zero-Cost Production Deployment & CI/CD](#-zero-cost-production-deployment--cicd)
+10. [API Endpoints Reference](#-api-endpoints-reference)
 
 ---
 
 ## 🏛️ End-to-End System Architecture
 
-```
-                               ┌────────────────────────────────────────────────────────┐
-                               │                 Next.js 16 Frontend UI                 │
-                               │   • Chat Workspace (SSE Streaming & Real-time Routing) │
-                               │   • Multi-Layer Memory Explorer (Working/Episodic/...) │
-                               │   • Observability Dashboard & Telemetry Panel          │
-                               │   • Therapist Directory & Filter System                │
-                               └───────────────────────────┬────────────────────────────┘
-                                                           │ HTTP Fetch API (/api/v1/*)
-                                                           ▼
-                               ┌────────────────────────────────────────────────────────┐
-                               │                Vercel Services Layer                   │
-                               │       • /(.*)       -> Next.js App Router (Frontend)   │
-                               │       • /api/(.*)   -> FastAPI Uvicorn ASGI (Backend)  │
-                               └───────────────────────────┬────────────────────────────┘
-                                                           │
-                                                           ▼
-                               ┌────────────────────────────────────────────────────────┐
-                               │                 FastAPI Backend Service                │
-                               │  (Authentication, Rate Limiting, Async SQLAlchemy)    │
-                               └──────────────┬──────────────────────────┬──────────────┘
-                                              │                          │
-                        ┌─────────────────────┴──────┐     ┌─────────────┴──────────────┐
-                        ▼                            ▼     ▼                            ▼
-        ┌──────────────────────────────┐ ┌──────────────────────────────┐ ┌──────────────────────────────┐
-        │   Multi-Model LLM Router     │ │    4-Tier Memory Manager     │ │   Clinician Matching Engine  │
-        ├──────────────────────────────┤ ├──────────────────────────────┤ ├──────────────────────────────┤
-        │ • State Continuation Check   │ │ 1. Working Memory (Session)  │ │ • Hard Constraint Filter     │
-        │ • Safety / Distress Scanner  │ │ 2. Episodic Memory (Summary) │ │ • Semantic Embeddings Match  │
-        │ • Reflection Keyword Matcher │ │ 3. Semantic Memory (pgvector)│ │ • Bayesian Feedback Rating   │
-        │ • Intent & Complexity Scorer │ │ 4. User Explicit Preferences │ │ • Graceful Fallback Cascade  │
-        │ • Fallback Provider Chaining │ │ • Selective Retrieval Filter │ │ • Explainable Scoring Breakdown│
-        └──────────────┬───────────────┘ └──────────────┬───────────────┘ └──────────────┬───────────────┘
-                       │                                │                                │
-                       │           ┌────────────────────┴────────────────────────────────┘
-                       │           ▼
-                       │ ┌──────────────────────────────────────────────────────────────┐
-                       │ │                 Supabase PostgreSQL Database                 │
-                       │ │ • 10 Relational Tables (Users, Convs, Messages, Memories)    │
-                       │ │ • pgvector Vector Store (384-dim BAAI/bge-small-en-v1.5)     │
-                       │ │ • 32 Synthetic Demonstration Clinician Profiles              │
-                       │ └──────────────────────────────────────────────────────────────┘
-                       ▼
-        ┌───────────────────────────────────────────────────────────────┐
-        │                 Inference & Provider Gateways                 │
-        │ • Google Gemini 2.5 Flash-Lite (Fast, lightweight dialogues)  │
-        │ • Groq Cloud / Llama 70B (High-throughput deep listening)     │
-        │ • OpenRouter / Gemma 26B (Structured reasoning fallback)      │
-        │ • Deterministic Safety Specialist (Grounded crisis response)  │
-        └───────────────────────────────────────────────────────────────┘
+The project is structured as a **polyglot monorepo** deployed via **Vercel Services** on a single unified production domain. Front-end and back-end services run in isolated runtimes but communicate through standard internal path rewrites:
+
+```mermaid
+flowchart TD
+    subgraph Client ["Client Browser"]
+        UI["Next.js 16 Web Application<br/>(Chat, Memory Explorer, Therapist Discovery, Telemetry)"]
+    end
+
+    subgraph VercelPlatform ["Vercel Production Edge & Services"]
+        EdgeRouter["Vercel Edge Router / Gateway<br/>llm-routing-memory-poc.vercel.app"]
+        NextService["Frontend Service<br/>(Next.js App Router, SSR & Client State)"]
+        FastAPIService["Backend Service<br/>(Python 3.12 Serverless FastAPI ASGI)"]
+    end
+
+    subgraph BackendCore ["FastAPI Backend Subsystems"]
+        Orchestrator["Agent Orchestrator<br/>(Google ADK Tree Coordinator)"]
+        Router["Model Router<br/>(State, Rules, Calibrated Softmax)"]
+        MemoryMgr["Memory Manager<br/>(4 Tiers, Hybrid Search, Lifecycle)"]
+        SafetySys["Safety & Distress Evaluator<br/>(Regex, Escalation Detector)"]
+        RecEngine["Clinician Recommendation Engine<br/>(Hard Filters, Bayesian Scoring)"]
+        EmbedService["Embedding Service<br/>(FastEmbed BGE-small / 384-d Hash)"]
+    end
+
+    subgraph ExternalServices ["External Infrastructure"]
+        AIGateway["Vercel AI Gateway<br/>ai-gateway.vercel.sh/v1<br/>(Gemini, DeepSeek, LLaMA)"]
+        SupabaseDB[("Supabase PostgreSQL Database<br/>(Relational tables + JSONB + Vectors)")]
+    end
+
+    UI -->|"HTTP Request"| EdgeRouter
+    EdgeRouter -->|"Path: /*"| NextService
+    EdgeRouter -->|"Path: /api/*"| FastAPIService
+
+    FastAPIService --> Orchestrator
+    Orchestrator --> SafetySys
+    Orchestrator --> Router
+    Orchestrator --> MemoryMgr
+    Orchestrator --> RecEngine
+
+    MemoryMgr --> EmbedService
+    RecEngine --> EmbedService
+    MemoryMgr -->|"Read / Write / Decay"| SupabaseDB
+    RecEngine -->|"Query / Filter / Log Events"| SupabaseDB
+
+    Orchestrator -->|"Chat Completions"| AIGateway
 ```
 
 ---
 
-## 🔀 Deep Dive: Intelligent Multi-Model Routing Engine
+## ⚡ Deep Dive: Intelligent Multi-Model Routing Engine
 
-The routing subsystem (`backend/app/routing/router.py` & `backend/app/agents/orchestrator.py`) eliminates reliance on a monolithic LLM by classifying user intent and message complexity before execution, matching each turn to the optimal model based on **cost, latency, context depth, and safety requirements**.
-
-```
-[Inbound User Message]
-          │
-          ▼
-┌─────────────────────────────────┐
-│ 1. State Continuation Check     │──(In active CBT/Reflection exercise & short reply?)──► [Guided Reflection Agent]
-└────────────────┬────────────────┘                                                         (Groq Llama / Gemini)
-                 │ No
-                 ▼
-┌─────────────────────────────────┐
-│ 2. Safety & Distress Evaluation │──(Crisis / Self-Harm / Explicit Therapist Intent?)───► [Crisis Specialist Agent]
-└────────────────┬────────────────┘                                                         (Deterministic Safety Model)
-                 │ No
-                 ▼
-┌─────────────────────────────────┐
-│ 3. Guided Reflection Matcher    │──(Keywords: "cbt", "reframe", "thought pattern"...)──► [Guided Reflection Agent]
-└────────────────┬────────────────┘                                                         (Groq Llama / Gemini)
-                 │ No
-                 ▼
-┌─────────────────────────────────┐
-│ 4. Deep Listening Matcher       │──(Keywords: "burnout", "overwhelmed", "grief"...)────► [Deep Listening Agent]
-└────────────────┬────────────────┘                                                         (DeepSeek / Llama 70B)
-                 │ No
-                 ▼
-┌─────────────────────────────────┐
-│ 5. Lightweight Conversation     │──(Greetings, small talk, quick check-ins)───────────► [Lightweight Agent]
-└─────────────────────────────────┘                                                         (Gemini 2.5 Flash-Lite)
-```
-
-### Routing Hierarchy & Evaluation Pipeline
-
-1. **State Continuation Rule (`state_continuation`):**
-   - If the user is inside an ongoing multi-step guided cognitive exercise and provides short confirmation tokens (`"yes"`, `"ok"`, `"ready"`, `"sure"`), the router preserves context and maintains the `guided_reflection` specialist without re-evaluating.
-2. **Safety & Crisis Evaluation (`assess_critical_situation`):**
-   - High-distress expressions, suicide/self-harm signals, or explicit requests for clinical help bypass standard conversational LLMs entirely.
-   - The router invokes the dedicated **Crisis Specialist Agent**, preventing model hallucinations and executing an immediate empathetic grounding message paired with clinician matching.
-3. **Structured Exercise Matcher (`keyword_match`):**
-   - Triggered by cognitive reframing terms (`"cbt"`, `"reframe"`, `"thought record"`, `"challenge my thought"`). Routes to structured reflection prompts.
-4. **Deep Listening Matcher (`keyword_match`):**
-   - Triggered by emotional vulnerability terms (`"overwhelmed"`, `"burnout"`, `"heartbroken"`, `"anxiety"`, `"lonely"`). Routes to models optimized for empathetic reasoning.
-5. **Lightweight Conversation Default (`fast_default`):**
-   - Greetings (`"hi"`, `"good morning"`, `"thanks"`) and short status messages route to ultra-fast, low-cost models (Gemini Flash-Lite), minimizing latency (p50 < 400ms) and token spend.
-
-### Model Tiers & Fallback Chaining
+The routing subsystem (`backend/app/routing/router.py` & `backend/app/agents/orchestrator.py`) dynamically analyzes every inbound user prompt, session context, and conversation state to route requests to the most appropriate, cost-effective, and capable specialized model.
 
 ```
-Primary: Vercel AI Gateway / Gemini 2.5 Flash-Lite
-    │
-    ▼ (On rate limit / 5xx error)
-Secondary: Groq Cloud (DeepSeek-R1 Distill Llama 70B)
-    │
-    ▼ (On timeout / provider failure)
-Tertiary Fallback: OpenRouter (Meta-Llama 3.3 70B Instruct / Local Simulator)
+                                Inbound User Message
+                                         │
+                                         ▼
+                   ┌───────────────────────────────────────────┐
+                   │   Stage 1: State Continuation Check       │
+                   └─────────────────────┬─────────────────────┘
+                                         │
+                    In active exercise?  ├── Yes (<=5 words) ──► [Guided Reflection Specialist]
+                                         │                       (Confidence: 0.96)
+                                         ▼ No
+                   ┌───────────────────────────────────────────┐
+                   │   Stage 2: Deterministic Greetings Rule   │
+                   └─────────────────────┬─────────────────────┘
+                                         │
+                      Simple greeting?   ├── Yes (<=4 words) ──► [Lightweight Specialist]
+                                         │                       (Confidence: 0.98)
+                                         ▼ No
+                   ┌───────────────────────────────────────────┐
+                   │ Stage 3: Feature Intent Classifier        │
+                   │ (Keyword hits, narrative length, syntax)  │
+                   └─────────────────────┬─────────────────────┘
+                                         │
+                                         ▼
+                   ┌───────────────────────────────────────────┐
+                   │ Calibrated Softmax Probability Transform  │
+                   │    P(Agent) = exp(2.5*S) / sum(exp(2.5*S))│
+                   └─────────────────────┬─────────────────────┘
+                                         │
+            ┌────────────────────────────┼───────────────────────────┐
+            ▼                            ▼                           ▼
+[Guided Reflection]              [Deep Listening]            [Lightweight Conv]
+• Reflection keywords            • High word count (>35)     • Low word count
+• CBT / Reframing terms          • Multi-sentence narrative  • Simple check-in
+• State continuity               • Emotional vulnerability   • Low complexity
 ```
 
-Each execution records prompt tokens, completion tokens, latency (ms), and fallback events into `model_execution_logs` for developer observability.
+### 2.1 Multi-Agent Hierarchy & ADK Orchestration
+
+The application structures specialized conversational personas using the **Google Agent Development Kit (ADK)** agent tree:
+
+```
+                          ┌───────────────────────────────┐
+                          │    mindcare_root_orchestrator │
+                          │     (ADK Root Coordinator)    │
+                          └───────────────┬───────────────┘
+                                          │
+         ┌────────────────────────────────┼────────────────────────────────┐
+         ▼                                ▼                                ▼
+┌───────────────────────────┐  ┌───────────────────────────┐  ┌───────────────────────────┐
+│ lightweight_conversation  │  │      deep_listening       │  │     guided_reflection     │
+│ • Greetings & small talk  │  │ • Emotional narrative     │  │ • CBT cognitive exercises │
+│ • Fast, low token latency │  │ • Empathy + Extraction    │  │ • One question at a time  │
+│ • Model: Flash-Lite       │  │ • Model: DeepSeek / Llama │  │ • Model: Gemini / Llama   │
+└───────────────────────────┘  └───────────────────────────┘  └───────────────────────────┘
+```
+
+1. **Root Orchestrator (`mindcare_root_orchestrator`):** Inspects incoming context, coordinates intent routing, queries the memory manager, executes model calls, and manages output extraction.
+2. **Lightweight Conversation Agent (`lightweight_conversation`):** Calm, concise support assistant handling greetings, acknowledgements, and brief questions without unnecessary memory retrieval or heavy reasoning overhead.
+3. **Deep Listening Agent (`deep_listening`):** Processes long-form personal stories, emotional challenges, and burnout narratives. Emits empathetic validation alongside structured JSON extraction (`conversational_response`, `structured_summary`, `explicit_concerns`, `themes`, `follow_up_questions`).
+4. **Guided Reflection Agent (`guided_reflection`):** Implements cognitive reframing (CBT-informed self-reflection). Explains exercise intent, seeks user consent, and asks **only one thoughtful question at a time** to evaluate thoughts, feelings, and alternative perspectives.
+
+---
+
+### 2.2 Four-Stage Decision Pipeline
+
+When a message arrives at `/api/v1/chat`, the router evaluates four sequential stages:
+
+#### Stage 1: State Continuation Check (`rule_type: state_continuation`)
+- **Condition:** User is currently in an active cognitive exercise (`active_agent == "guided_reflection"` or `state["in_guided_exercise"] == True`) and submits a short continuation token (`"yes"`, `"ok"`, `"ready"`, `"sure"`, `"lets do it"`, `"maybe"`) or any response with $\le 5$ words.
+- **Action:** Retains `guided_reflection` agent without re-running NLP classification, ensuring multi-turn exercises are not broken by short affirmations.
+- **Escape Hatch:** If user explicitly commands an exit (`"stop exercise"`, `"exit reflection"`, `"cancel"`), continuation is bypassed.
+- **Confidence:** `0.96`.
+
+#### Stage 2: Deterministic Greetings Rule (`rule_type: deterministic`)
+- **Condition:** Cleaned message matches exact greeting sets (`"hi"`, `"hello"`, `"good morning"`, `"thanks"`, `"bye"`) or starts with a greeting token with $\le 4$ total words and contains **zero** distress or reflection keywords.
+- **Action:** Immediately routes to `lightweight_conversation`, skipping embedding lookups and heavy classification.
+- **Confidence:** `0.98`.
+
+#### Stage 3: Feature-Based Intent Classification (`rule_type: classifier`)
+- For all general prompts, the router extracts linguistic, structural, and narrative features and evaluates a calibrated probabilistic model (detailed in [Section 2.3](#23-feature-based-intent-classification--softmax-calibration)).
+
+#### Stage 4: Safety & Crisis Circuit Breaker (`rule_type: safety`)
+- If the incoming message triggers crisis patterns or severe self-harm signals, standard conversational LLMs are bypassed entirely.
+- Execution halts, generating a deterministic empathetic grounding response paired with a single best-matched clinician (detailed in [Section 4](#-deep-dive-clinician-recommendation--safety-engine)).
+
+---
+
+### 2.3 Feature-Based Intent Classification & Softmax Calibration
+
+The intent classifier analyzes three primary feature signals:
+1. **Keyword Overlap Frequency:**
+   - Guided Reflection Hits: Matches against cognitive reframing terms (`"cbt"`, `"reframe"`, `"thought pattern"`, `"alternative perspective"`, `"challenge my thought"`).
+   - Deep Listening Hits: Matches against emotional vulnerability indicators (`"overwhelmed"`, `"anxious"`, `"burnout"`, `"breakup"`, `"hopeless"`, `"exhausted"`, `"grief"`).
+2. **Narrative Density & Message Length:**
+   $$\text{LengthSignal} = \min\left(1.0, \frac{\text{WordCount}}{35.0}\right)$$
+3. **Syntactic Complexity:**
+   Counts discrete sentences via sentence-boundary regex `[.!?]+`.
+
+#### Raw Feature Scoring Functions
+$$\begin{aligned}
+S_{\text{lightweight}} &= 0.15 + \begin{cases} 0.55 & \text{if } \text{WordCount} \le 8 \land \text{Hits}_{\text{refl}} = 0 \land \text{Hits}_{\text{list}} = 0 \\ 0.0 & \text{otherwise} \end{cases} \\
+S_{\text{deep\_listening}} &= 0.10 + 0.45 \cdot \text{LengthSignal} + 0.20 \cdot \min(3, \text{Hits}_{\text{list}}) + \begin{cases} 0.15 & \text{if } \text{SentenceCount} \ge 3 \\ 0.0 & \text{otherwise} \end{cases} \\
+S_{\text{guided\_reflection}} &= 0.10 + 0.50 \cdot \min(3, \text{Hits}_{\text{refl}}) + \begin{cases} 0.25 & \text{if InGuidedExercise} \\ 0.0 & \text{otherwise} \end{cases}
+\end{aligned}$$
+
+#### Calibrated Softmax Normalization
+To prevent arbitrary heuristic scores from producing uncalibrated confidence values, raw scores are passed through a Softmax transformation with temperature scaling parameter $\tau = 0.4$ (multiplier $\beta = \frac{1}{\tau} = 2.5$):
+
+$$P(A_i) = \frac{\exp\left(2.5 \cdot S_i - 2.5 \cdot S_{\max}\right)}{\sum_{j} \exp\left(2.5 \cdot S_j - 2.5 \cdot S_{\max}\right)}$$
+
+The agent with the highest probability is selected:
+$$A^* = \arg\max_{i} P(A_i), \quad \text{Confidence} = P(A^*)$$
+
+---
+
+### 2.4 Resilient Multi-Tier Provider Fallback
+
+Every LLM call routes through the **Vercel AI Gateway** (`https://ai-gateway.vercel.sh/v1/chat/completions`) using OpenAI-compatible payload schemas. To ensure high availability ($99.9\%+$ uptime), the orchestrator implements a three-tier fallback mechanism:
+
+```mermaid
+sequenceDiagram
+    participant Orch as MindCare Orchestrator
+    participant Primary as Primary Model (Gateway)
+    participant Secondary as Secondary Model (Gateway Fallback)
+    participant Sim as Offline Deterministic Simulator
+
+    Orch->>Primary: POST /chat/completions (e.g. Gemini 2.5 Flash-Lite)
+    alt Primary Success (200 OK)
+        Primary-->>Orch: Response Text + Token Telemetry
+    else Primary Rate-Limit / 5xx Error
+        Primary-->>Orch: HTTP 429 / 503 ProviderError
+        Note over Orch: Trigger Gateway Fallback Model
+        Orch->>Secondary: POST /chat/completions (e.g. Groq LLaMA-3.3-70B)
+        alt Secondary Success (200 OK)
+            Secondary-->>Orch: Response Text + Fallback Metadata
+        else Secondary Fails or Timeout
+            Secondary-->>Orch: Timeout / Unavailable
+            Note over Orch: Trigger High-Quality Offline Simulator
+            Orch->>Sim: simulate_provider_response()
+            Sim-->>Orch: Empathetic response (simulation_mode: true)
+        end
+    end
+```
+
+Whenever a fallback is triggered:
+- `fallback_used: true` is persisted in `messages` and `model_execution_logs`.
+- `fallback_from_model` and `fallback_from_provider` record the exact failure trail for telemetry analysis.
 
 ---
 
 ## 🧠 Deep Dive: Four-Tier Persistent Memory System
 
-The memory subsystem (`backend/app/memory/manager.py` & `backend/app/memory/embeddings.py`) provides persistent state awareness across turns and sessions without exceeding token budgets or creating prompt bloat.
+The memory subsystem (`backend/app/memory/manager.py` & `backend/app/memory/embeddings.py`) maintains contextual continuity across turns and user sessions without blowing out LLM context windows or leaking irrelevant historical snippets.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                            FOUR-TIER MEMORY MODEL                           │
 ├──────────────────────┬──────────────────────────────────────────────────────┤
-│ Tier 1: Working      │ • In-session transient state & turn-by-turn history  │
-│         Memory       │ • Active exercise flags, current emotional tone       │
+│ Tier 1: Working      │ • Active session sliding window (last 10 turns)      │
+│         Memory       │ • Dynamic state flags (in_guided_exercise, themes)   │
 ├──────────────────────┼──────────────────────────────────────────────────────┤
-│ Tier 2: Episodic     │ • Asynchronous summaries of past conversations       │
-│         Memory       │ • Temporal tags ("3 days ago"), key event markers    │
+│ Tier 2: Episodic     │ • Cross-session conversational narrative summaries   │
+│         Memory       │ • Generated asynchronously every 6 user messages     │
+│                      │ • Temporal age labeling ("3 days ago")               │
 ├──────────────────────┼──────────────────────────────────────────────────────┤
-│ Tier 3: Semantic     │ • Atomic personal facts, life events, core triggers  │
-│         Memory       │ • 384-dimensional dense vector embeddings            │
-│                      │ • Hybrid search: Cosine similarity + Keyword overlap │
-│                      │ • Exponential recency decay: exp(-0.05 * age_in_days)│
+│ Tier 3: Semantic     │ • Atomic durable biographical facts & stressors      │
+│         Memory       │ • Distinguishes permanent facts from transient moods │
+│                      │ • Tracks last_accessed_at and expiration timestamps  │
 ├──────────────────────┼──────────────────────────────────────────────────────┤
-│ Tier 4: User         │ • Explicit structured profile preferences            │
-│         Preferences  │ • Language, budget ceiling, modality, approach       │
+│ Tier 4: Procedural / │ • Explicit user communication and therapy preferences│
+│         Preferences  │ • Modality (online/in-person), budget, style         │
+│                      │ • Boosted during guided reflection sessions          │
 └──────────────────────┴──────────────────────────────────────────────────────┘
 ```
 
-### Selective Memory Retrieval Pipeline
+### 3.1 Four-Tier Memory Architecture & Data Models
 
-Retrieving memory on every turn wastes tokens and degrades response speed. The memory manager enforces a gatekeeper check:
+| Tier | Entity Table | Key Fields | Retention & Lifecycle |
+| :--- | :--- | :--- | :--- |
+| **Tier 1: Working** | `conversations`<br/>`messages` | `id`, `conversation_state`, `active_agent`, `role`, `content` | Transient session cache. Sliding window of last 10 messages injected directly into model context. |
+| **Tier 2: Episodic** | `episodic_memories` | `user_id`, `conversation_id`, `summary`, `topics`, `embedding`, `created_at` | Cross-session. Synthesized when message count $\ge 6$. Excludes active conversation ID to prevent duplicate context. |
+| **Tier 3: Semantic** | `semantic_memories` | `memory_content`, `memory_category`, `source_type`, `embedding`, `confidence`, `last_accessed_at` | Long-term factual memory. Extracted from user statements. Updates `last_accessed_at` on every successful retrieval. |
+| **Tier 4: Preferences** | `user_preferences` | `preference_key`, `preference_value`, `updated_at` | Permanent user constraints (e.g. `"preferred_modality": "online"`). Prioritized when formatting exercises. |
 
-1. **Gatekeeper Check (`should_retrieve_memory`):**
-   - Returns `False` for basic greetings, closing remarks, and short replies (`"hi"`, `"ok"`, `"thanks"`), saving roundtrips.
-   - Returns `True` when memory triggers appear (`"remember"`, `"last time"`, `"told you"`, `"about my..."`) or when message length exceeds 10 words with reflective context.
-2. **Hybrid Scoring Function:**
-   $$\text{Combined Score} = 0.60 \cdot \text{CosineSim}(v_q, v_m) + 0.25 \cdot \text{KeywordOverlap}(q, m) + 0.15 \cdot e^{-0.05 \cdot \Delta t_{\text{days}}}$$
-   - **Cosine Similarity:** Uses dense vector representations from `BAAI/bge-small-en-v1.5`.
-   - **Keyword Overlap:** Jaccard-like token overlap on clinical and biographical entities.
-   - **Recency Decay:** Exponential half-life decay ($\approx 14$ days) prioritizing recent milestones.
-3. **Budgeted Prompt Injection:**
-   - Top-scoring memory items are injected into the agent system prompt under a strict token ceiling ($\le 800$ tokens), separating episodic background from explicit preferences.
-4. **Asynchronous Fact Extraction:**
-   - After a turn completes, an asynchronous background task analyzes user messages to identify new facts (e.g. *"I work as a software engineer"* or *"I am dealing with insomnia"*), vectorizes them, and persists them into `semantic_memories`.
+---
+
+### 3.2 Selective Retrieval Gatekeeper & Consent Gating
+
+Running vector searches on every conversational turn wastes database IOPS, incurs vector computation latency, and injects noisy background context into simple conversations. The memory manager enforces a two-level gatekeeper:
+
+1. **Privacy & Consent Check:**
+   - If `req.consent_to_memory == False`, the memory manager bypasses retrieval entirely, returning `retrieval_needed: false` with latency $< 1\text{ms}$. No user statements are extracted or persisted to long-term memory.
+2. **Selective Gatekeeper Heuristic (`should_retrieve_memory`):**
+   - **Bypassed (0 ms overhead):** Short greetings (`"hi"`), simple acknowledgments (`"ok"`, `"thank you"`), and general small talk without memory trigger phrases.
+   - **Activated:**
+     - User explicitly requests recall using trigger phrases (`"remember"`, `"last time"`, `"last week"`, `"we discussed"`, `"earlier"`, `"what happened"`).
+     - Agent is `guided_reflection`: Retrieves user communication preferences and recurring cognitive patterns.
+     - Agent is `deep_listening`: Checks for relevant personal background, family context, and recurring stressors.
+
+---
+
+### 3.3 Hybrid Vector, Keyword & Exponential Recency Algorithm
+
+When retrieval is active, candidate memories from Episodic, Semantic, and Preference tiers are ranked using a multi-factor hybrid scoring function:
+
+$$\text{Combined Score}(M) = w_{\text{sem}} \cdot S_{\text{sem}}(q, M) + w_{\text{kw}} \cdot S_{\text{kw}}(q, M) + w_{\text{rec}} \cdot S_{\text{rec}}(M)$$
+
+Where default weights are:
+$$w_{\text{sem}} = 0.55, \quad w_{\text{kw}} = 0.30, \quad w_{\text{rec}} = 0.15 \quad (w_{\text{sem}} + w_{\text{kw}} + w_{\text{rec}} = 1.0)$$
+
+#### 1. Semantic Similarity ($S_{\text{sem}}$)
+Calculates cosine similarity between the query embedding $\vec{v}_q$ and memory embedding $\vec{v}_M$:
+$$S_{\text{sem}} = \frac{\vec{v}_q \cdot \vec{v}_M}{\|\vec{v}_q\|_2 \|\vec{v}_M\|_2} \in [0.0, 1.0]$$
+
+#### 2. Keyword Overlap ($S_{\text{kw}}$)
+Computes token-level intersection between tokenized query $T_q$ and target content $T_M$:
+$$S_{\text{kw}} = \frac{|T_q \cap T_M|}{|T_q|}$$
+
+#### 3. Exponential Recency Decay ($S_{\text{rec}}$)
+Prioritizes recently discussed events and recently updated preferences while gracefully decaying older episodes with a **14-day half-life** ($\lambda = 0.05$):
+$$S_{\text{rec}}(t) = \exp\left(-0.05 \cdot \Delta t_{\text{days}}\right)$$
+
+#### Filtering & Deduplication Pipeline
+1. **Relevance Thresholding:** Candidates with $\text{CombinedScore} < 0.40$ are pruned. When dense embeddings are active, candidates must achieve $S_{\text{sem}} \ge 0.62$ or contain at least one explicit keyword match.
+2. **Content Deduplication:** Normalized string hashes prevent duplicate facts from appearing in the prompt.
+3. **Top-K Selection:** Selects top $K=4$ items, formatting each with human-readable age labels (`"Conversation from 3 days ago"`).
+4. **Audit Logging:** Every retrieval event is recorded in `memory_retrieval_logs` with latency, query string, candidate scores, and inclusion status.
+
+---
+
+### 3.4 Embedding Subsystem: Dense Vectors & N-Gram Hash Fallback
+
+The embedding subsystem (`backend/app/memory/embeddings.py`) provides unified vector generation:
+- **Primary Dense Embedder:** Utilizes `BAAI/bge-small-en-v1.5` (384-dimensional dense vectors) via FastEmbed when native ONNX runtime dependencies are installed.
+- **Zero-Dependency Fallback:** If ONNX runtimes are unavailable in serverless execution environments, the engine uses a **deterministic 384-dimensional n-gram projection algorithm**:
+  - Token hashes via SHA-256 determine vector indices and positive/negative sign projections.
+  - Character trigrams via MD5 capture partial morphological similarities and misspellings.
+  - Vectors are $L_2$-normalized to unit length: $\vec{v} = \frac{\vec{v}}{\|\vec{v}\|_2}$.
+
+---
+
+### 3.5 Memory Consolidation, Fact Extraction & Lifecycle
+
+After each assistant turn, the memory manager executes an asynchronous fact extraction pipeline:
+
+```mermaid
+flowchart LR
+    UserMsg["Incoming User Message"] --> Filter{"Temporary Mood or Durable Fact?"}
+    Filter -->|"Temporary Mood ('I feel sad')"| Discard["Ignored as Permanent Fact"]
+    Filter -->|"Biographical Fact ('I am a student')"| Extract["Extract Fact & Category"]
+    Filter -->|"Preference ('Prefer online session')"| PrefSync["Sync user_preferences Table"]
+
+    Extract --> Exists{"Fact Already Stored?"}
+    Exists -->|"No"| Vectorize["Generate Vector Embedding"] --> Persist["Insert into semantic_memories"]
+    Exists -->|"Yes"| Skip["Deduplicate & Skip"]
+
+    UserMsg --> TurnCount{"Total User Messages in Conversation >= 6?"}
+    TurnCount -->|"Yes"| Episodic["Synthesize Episodic Summary & Key Topics"] --> StoreEpisodic["Persist to episodic_memories"]
+    TurnCount -->|"No"| Done["Complete Turn"]
+```
+
+- **Transient Mood Protection:** Ephemeral emotional statements (`"I feel angry"`, `"I am tired today"`) are strictly separated from durable life circumstances. Only enduring context (career, academic status, relationships, recurring panic triggers, preferred communication styles) is saved to `semantic_memories`.
+- **Episodic Synthesis:** When an active conversation reaches 6 user messages, the engine automatically extracts recurring discussion topics and persists a structured summary, marking `conversation.summary_generated = True`.
 
 ---
 
 ## 🩺 Deep Dive: Clinician Recommendation & Safety Engine
 
-The recommendation engine (`backend/app/recommendations/engine.py`) matches users with candidate clinicians through **deterministic, explainable multi-factor scoring**, completely separating algorithmic matching from unconstrained LLM generation.
+The recommendation system (`backend/app/recommendations/engine.py` & `backend/app/safety/crisis.py`) bridges conversational AI with professional human care through **explainable, deterministic algorithmic matching**, completely separated from generative LLM hallucinations.
 
 ```
-[User Concerns & Context]
-          │
-          ▼
-┌─────────────────────────────────┐
-│ Stage 1: Hard Constraint Filter │──(Eliminates unqualified / out-of-budget profiles)
-└────────────────┬────────────────┘
-                 │ Eligible Candidates
-                 ▼
-┌─────────────────────────────────┐
-│ Stage 2: Multi-Factor Scoring   │──(Computes deterministic weighted compatibility score)
-└────────────────┬────────────────┘
-                 │ Ranked Clinicians
-                 ▼
-┌─────────────────────────────────┐
-│ Stage 3: Crisis Check           │
-└───────┬─────────────────┬───────┘
-        │ Normal Chat     │ High Distress / Crisis
-        ▼                 ▼
-[Top-N Directory]   [Single Top Clinician + Grounded Empathetic Message]
+                           User Distress Signal / Message
+                                         │
+                                         ▼
+                     ┌───────────────────────────────────────┐
+                     │ Stage 1: Distress & Safety Evaluation │
+                     │   (Crisis Regex, Distress Patterns,   │
+                     │    Explicit Request, Escalation)      │
+                     └───────────────────┬───────────────────┘
+                                         │
+            ┌────────────────────────────┴───────────────────────────┐
+            │ Triggered                                              │ Normal / Exploratory
+            ▼                                                        ▼
+┌───────────────────────────────────────┐               ┌───────────────────────────┐
+│ Stage 2: Hard Constraint Filtering    │               │ Directory Search Filter   │
+│ (Credentials, Lang, Budget, Modality) │               │ (/api/v1/therapists/match)│
+└───────────────────┬───────────────────┘               └─────────────┬─────────────┘
+                    │                                                 │
+     0 Matches? ────┴── Yes ──► [Prioritized Constraint Relaxation]   │
+                    │           (Availability -> Location -> Budget)  │
+                    ▼ No                                              │
+┌───────────────────────────────────────┐                             │
+│ Stage 3: Multi-Factor Ranking         │                             │
+│ (Expertise, Approach, Lang, Bayesian) │                             │
+└───────────────────┬───────────────────┘                             │
+                    │                                                 │
+                    ▼                                                 ▼
+┌───────────────────────────────────────┐               ┌───────────────────────────┐
+│ Single Best Clinician Recommendation  │               │ Top-N Ranked Clinicians   │
+│ + Empathetic Grounding Response       │               │ + Full Feature Breakdown  │
+│ (Zero Hotline Dumps, Audit Event Log) │               │                           │
+└───────────────────────────────────────┘               └───────────────────────────┘
 ```
 
-### Stage 1: Hard Constraint Eligibility Filtering (`filter_candidates`)
-Every candidate profile is evaluated against non-negotiable filters:
-- **Valid Professional Credentials:** Verifies degree tokens (`Ph.D.`, `Psy.D.`, `LMFT`, `LCSW`, `LPC`, `LMHC`, `M.A.`, `M.S.`, `MSW`).
-- **Language Match:** Candidate must be fluent in the user's preferred language.
-- **Budget Ceiling:** `clinician.fee <= user.max_budget`.
-- **Modality Match:** `online`, `in-person`, or `hybrid`.
-- **Availability Match:** Schedule compatibility (`weekday evenings`, `weekends`, `flexible`).
+### 4.1 Dual-Mode Operation: Directory Matching vs. Critical In-Chat Recommendation
 
-### Stage 2: Deterministic Weighted Compatibility Formula
-Candidates passing hard filters are scored using a deterministic formula ($\text{Score} \in [0.0, 1.0]$):
+1. **Mode A: Directory / Interactive Matcher (`/api/v1/therapists/match`):**
+   - Used in the therapist discovery UI for user-driven filtering.
+   - Evaluates all candidate clinicians, filters according to explicit parameters, computes compatibility scores, and returns a **Top-N ranked list** (default $N=5$) with feature breakdowns.
+2. **Mode B: Critical In-Chat Recommendation (`recommend_one_for_chat`):**
+   - Automatically triggered during live chat when severe distress, crisis, or explicit clinician requests are detected.
+   - Evaluates candidates against active conversation themes, selects **only the single best-matched clinician**, and presents an empathetic grounding message without cognitive overwhelm.
 
-$$\text{Compatibility Score} = w_{\text{exp}} S_{\text{exp}} + w_{\text{app}} S_{\text{app}} + w_{\text{lang}} S_{\text{lang}} + w_{\text{avail}} S_{\text{avail}} + w_{\text{bm}} S_{\text{bm}} + w_{\text{feed}} S_{\text{feed}}$$
+---
 
-| Component | Default Weight | Scoring Signal & Formula |
-| :--- | :---: | :--- |
-| **Expertise ($S_{\text{exp}}$)** | **35%** | $0.65 \cdot \text{CosineSim}(\vec{q}, \vec{p}) + 0.35 \cdot \frac{\text{Matching Keywords}}{\min(3, \text{Expertise Tags})}$ |
-| **Approach ($S_{\text{app}}$)** | **20%** | $1.0$ if user's preferred approach (CBT, DBT, Psychodynamic, ACT) matches; $0.25$ baseline |
-| **Language ($S_{\text{lang}}$)** | **15%** | $1.0$ for exact language fluency match; $0.0$ if missing |
-| **Availability ($S_{\text{avail}}$)** | **10%** | $1.0$ for matching time slots; $0.7$ for flexible |
-| **Budget & Modality ($S_{\text{bm}}$)** | **10%** | $0.6 \cdot \max\left(0, \min\left(1, \frac{\text{Budget} - \text{Fee}}{\text{Budget}} + 0.5\right)\right) + 0.4 \cdot \text{ModalityOK}$ |
-| **Feedback ($S_{\text{feed}}$)** | **10%** | Bayesian-smoothed client rating: $\frac{R \cdot N + R_0 \cdot M}{N + M}$ ($R_0=4.2, M=10$) |
+### 4.2 Multi-Tier Distress & Safety Assessment Pipeline
 
-### Stage 3: Graceful Constraint Relaxation (Crisis Fallback)
-In acute distress situations, leaving a user with zero matches due to strict budget or time filters is clinically unacceptable. When zero clinicians pass hard filters, the engine gracefully relaxes constraints in strict order:
-$$\text{Availability} \longrightarrow \text{Location} \longrightarrow \text{Budget} \longrightarrow \text{Modality} \longrightarrow \text{Language}$$
-Relaxed filters are explicitly flagged in the decision log: *(e.g. "Relaxed constraints to ensure support: budget, availability")*.
+The safety evaluator (`backend/app/safety/crisis.py`) operates as a multi-tier non-diagnostic decision tree:
 
-### Stage 4: Single Empathetic Recommendation Policy
-When critical signals are detected:
-- **No generic hotline dumps:** Rather than emitting wall-of-text phone lists, the system returns **one warm, empathetic grounding message**.
-- **Top-1 Clinician Recommendation:** Attaches the single highest-scoring clinician with full ranking rationale, margin over the runner-up clinician, and feature breakdown.
+| Detection Tier | Trigger Pattern / Conditions | Clinical Focus Synthesized | Severity Level |
+| :--- | :--- | :--- | :--- |
+| **Tier 1: Immediate Crisis** | Regex patterns for self-harm, suicidal ideation, or acute lethal danger (`CRISIS_PATTERNS`). | `depression emotional regulation low mood isolation distress tolerance` | `crisis` |
+| **Tier 2: High Distress** | Panic attacks, hyperventilation, severe hopelessness, trauma flashbacks, acute grief combined with high intensity. | `panic anxiety grief emotional regulation DBT` | `high_distress` |
+| **Tier 3: Explicit Request** | Direct user intent asking for human care (`"need a therapist"`, `"looking for professional help"`). | Extracted conversation themes | `explicit_request` |
+| **Tier 4: Multi-Turn Escalation** | $\ge 2$ distress keywords in current message AND $\ge 2$ heavy turns across the prior 4 turns in working memory. | `persistent multi-turn distress escalation` | `high_distress` |
+
+---
+
+### 4.3 Hard Constraint Filtering & Credential Verification
+
+Before any clinician is scored, they must pass non-negotiable hard constraints (`filter_candidates`):
+1. **Valid Professional Credentials:** Checks candidate credentials for recognized clinical licensure tokens:
+   $$\text{Credentials} \cap \{\text{Ph.D.}, \text{Psy.D.}, \text{LMFT}, \text{LCSW}, \text{LPC}, \text{LMHC}, \text{M.A.}, \text{M.S.}, \text{MSW}, \text{M.Ed.}\} \ne \emptyset$$
+2. **Verification Status:** Demo profiles must satisfy verification requirements (`verification_status == "verified"` if requested).
+3. **Language Fluency:** Clinician supported languages must include the user's preferred language.
+4. **Budget Cap:** Clinician session fee must not exceed user budget: $\text{fee} \le \text{max\_budget}$.
+5. **Modality & Location Compatibility:** Ensures alignment on session delivery (`online`, `in-person`, `hybrid`) and geographic location for in-person requests.
+
+---
+
+### 4.4 Prioritized Dynamic Constraint Relaxation (Crisis Fail-Safe)
+
+In acute crisis situations, leaving a user with **0 clinician matches** due to strict budgetary or scheduling filters is a safety failure. When zero candidates pass hard filters during an in-chat recommendation, the engine initiates a **prioritized graceful relaxation cascade**:
+
+$$\text{Availability} \longrightarrow \text{Location} \longrightarrow \text{Budget} \longrightarrow \text{Session Modality} \longrightarrow \text{Language}$$
+
+```python
+relax_order = [
+    ("preferred_availability", "availability"),
+    ("location", "location"),
+    ("max_budget", "budget"),
+    ("preferred_modality", "session modality"),
+    ("preferred_language", "language"),
+]
+for field_name, label in relax_order:
+    if getattr(relaxed_req, field_name) is not None:
+        setattr(relaxed_req, field_name, None)
+        constraints_relaxed.append(label)
+        eligible, filtered_reasons = self.filter_candidates(all_therapists, relaxed_req)
+        if eligible:
+            break
+```
+
+Every relaxed constraint is explicitly recorded in `recommendation_events` and surfaced in the recommendation log: *(e.g. "Relaxed constraints to ensure support: availability, budget")*.
+
+---
+
+### 4.5 Deterministic Weighted Compatibility Scoring Formula & Bayesian Smoothing
+
+Eligible clinicians are scored using a deterministic formula ($\text{Score} \in [0.0, 1.0]$):
+
+$$\text{Score} = w_{\text{exp}} S_{\text{exp}} + w_{\text{app}} S_{\text{app}} + w_{\text{lang}} S_{\text{lang}} + w_{\text{avail}} S_{\text{avail}} + w_{\text{bm}} S_{\text{bm}} + w_{\text{feed}} S_{\text{feed}}$$
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                       SCORING COMPONENT WEIGHT MATRIX                       │
+├──────────────────────┬────────┬─────────────────────────────────────────────┤
+│ Component            │ Weight │ Signal Description & Sub-Formulas           │
+├──────────────────────┼────────┼─────────────────────────────────────────────┤
+│ Expertise (S_exp)    │  30%   │ 0.65 * CosineSim(query, profile)            │
+│                      │        │ + 0.35 * (Matching Keywords / min(3, Tags)) │
+├──────────────────────┼────────┼─────────────────────────────────────────────┤
+│ Approach (S_app)     │  20%   │ 1.0 if preferred clinical approach matches  │
+│                      │        │ (CBT, DBT, ACT, Psychodynamic); 0.25 base   │
+├──────────────────────┼────────┼─────────────────────────────────────────────┤
+│ Language (S_lang)    │  15%   │ 1.0 for explicit fluency match; 0.0 missing │
+├──────────────────────┼────────┼─────────────────────────────────────────────┤
+│ Availability(S_avail)│  15%   │ 1.0 for exact time slot match; 0.7 flexible │
+├──────────────────────┼────────┼─────────────────────────────────────────────┤
+│ Budget/Modal (S_bm)  │  10%   │ 0.6 * BudgetRatio + 0.4 * ModalityMatch     │
+├──────────────────────┼────────┼─────────────────────────────────────────────┤
+│ Feedback (S_feed)    │  10%   │ Bayesian-smoothed rating over prior mean    │
+└──────────────────────┴────────┴─────────────────────────────────────────────┘
+```
+
+#### Bayesian-Smoothed Client Feedback Formula
+To avoid ranking instability caused by clinicians with a single 5.0-star review, client ratings are smoothed against a clinical prior mean ($\mu_{\text{prior}} = 4.2$) with confidence weight $m = 10.0$:
+
+$$\bar{R} = \frac{R_{\text{obs}} \cdot N + \mu_{\text{prior}} \cdot m}{N + m}$$
+
+The smoothed rating $\bar{R} \in [3.0, 5.0]$ is normalized to $[0.0, 1.0]$:
+$$S_{\text{feed}} = \max\left(0.0, \min\left(1.0, \frac{\bar{R} - 3.0}{2.0}\right)\right)$$
+
+#### Deterministic Stable Tie-Breaking
+When candidates achieve identical compatibility scores, ties are resolved deterministically without random shuffling:
+$$\text{Sort Key} = \Big(-\text{CompatibilityScore}, \; -\text{ExperienceYears}, \; \text{TherapistName}\Big)$$
+
+---
+
+### 4.6 Single Empathetic Recommendation Policy (Zero Hotline Dumps)
+
+When distress is detected during conversation:
+- **No Overwhelming Hotline Lists:** Conventional mental health bots emit walls of emergency telephone numbers (e.g. 911, 988, text lines) which users in acute distress find overwhelming, alienating, and depersonalizing.
+- **Single Matched Clinician:** The system returns **one empathetic, grounding conversational response** accompanied by the **single top-ranked clinician profile**.
+- **Transparent Decision Explainability:** The response payload attaches a comprehensive audit log:
+  - Exact trigger reason and detected distress signals.
+  - Number of candidates evaluated vs. eligible.
+  - Filter rejection breakdown (`filtered_out_reasons`).
+  - Selection rationale explaining why this clinician was chosen.
+  - Competitor margin: *(e.g. "Ranked #1 out of 18 eligible clinicians (+8.4% ahead of runner-up Dr. Sarah Jenkins)")*.
+  - Prominent non-diagnostic clinical disclaimer.
+
+---
+
+## 🗄️ Database Architecture & Entity Relationships
+
+The PostgreSQL database (hosted on Supabase) enforces referential integrity, user isolation, and structured indexing across all core entities:
+
+```mermaid
+erDiagram
+    conversations ||--o{ messages : "contains"
+    conversations ||--o{ episodic_memories : "summarized into"
+    conversations ||--o{ memory_retrieval_logs : "logged in"
+    conversations ||--o{ recommendation_events : "triggers"
+    conversations ||--o{ model_execution_logs : "tracks"
+
+    conversations {
+        uuid id PK
+        varchar user_id
+        varchar title
+        varchar active_agent
+        jsonb conversation_state
+        boolean summary_generated
+        timestamptz created_at
+    }
+
+    messages {
+        uuid id PK
+        uuid conversation_id FK
+        varchar user_id
+        varchar role
+        text content
+        varchar selected_agent
+        varchar selected_provider
+        varchar selected_model
+        integer input_tokens
+        integer output_tokens
+        float latency_ms
+        boolean fallback_used
+        timestamptz created_at
+    }
+
+    episodic_memories {
+        uuid id PK
+        varchar user_id
+        uuid conversation_id FK
+        text summary
+        jsonb topics
+        jsonb entities
+        jsonb embedding
+        varchar consent_status
+        timestamptz created_at
+    }
+
+    semantic_memories {
+        uuid id PK
+        varchar user_id
+        text memory_content
+        varchar memory_category
+        varchar source_type
+        uuid source_conversation_id FK
+        jsonb embedding
+        float confidence
+        timestamptz last_accessed_at
+        timestamptz expires_at
+    }
+
+    user_preferences {
+        uuid id PK
+        varchar user_id
+        varchar preference_key
+        jsonb preference_value
+        timestamptz updated_at
+    }
+
+    therapists {
+        uuid id PK
+        varchar name
+        varchar credentials
+        varchar verification_status
+        integer experience_years
+        jsonb languages
+        jsonb expertise
+        jsonb approaches
+        jsonb modalities
+        float fee
+        varchar availability
+        varchar location
+        float client_feedback_score
+        integer client_feedback_count
+        jsonb embedding
+    }
+
+    recommendation_events {
+        uuid id PK
+        varchar user_id
+        uuid conversation_id FK
+        uuid message_id FK
+        varchar trigger_reason
+        jsonb preferences_snapshot
+        jsonb recommended_therapist_ids
+        jsonb ranking_scores
+        varchar ranking_version
+        timestamptz created_at
+    }
+
+    memory_retrieval_logs {
+        uuid id PK
+        varchar user_id
+        uuid conversation_id FK
+        varchar query_text
+        boolean retrieval_needed
+        jsonb retrieved_memory_ids
+        jsonb retrieval_scores
+        float retrieval_latency_ms
+        timestamptz created_at
+    }
+
+    model_execution_logs {
+        uuid id PK
+        varchar user_id
+        uuid conversation_id FK
+        varchar agent
+        varchar provider
+        varchar model
+        float latency_ms
+        integer input_tokens
+        integer output_tokens
+        boolean fallback_used
+        timestamptz created_at
+    }
+```
 
 ---
 
@@ -249,33 +653,33 @@ When critical signals are detected:
 ```
 .
 ├── .vercel/                      # Vercel project linking configuration
-├── vercel.json                   # Polyglot monorepo Vercel Services configuration
-├── backend/                      # FastAPI Backend
+├── vercel.json                   # Polyglot monorepo Vercel Services definition
+├── backend/                      # FastAPI Backend Service
 │   ├── app/
-│   │   ├── agents/               # Multi-agent orchestrator & crisis specialist
-│   │   ├── api/                  # REST API routes and dependency injection
-│   │   ├── core/                 # App settings, environment & configuration
-│   │   ├── database/             # SQLAlchemy async engine, session factory & ORM
-│   │   ├── memory/               # 4-tier memory manager & embeddings service
-│   │   ├── providers/            # LLM provider clients (Gemini, Groq, OpenRouter)
-│   │   ├── recommendations/      # Clinician matching engine & demonstration dataset
-│   │   ├── safety/               # Crisis detection heuristics & safety rules
-│   │   ├── schemas/              # Pydantic models & request/response contracts
+│   │   ├── agents/               # Multi-agent orchestrator & ADK hierarchy
+│   │   ├── api/                  # FastAPI REST routes and dependency injection
+│   │   ├── core/                 # Settings, configuration & environment validators
+│   │   ├── database/             # SQLAlchemy async engine, session & ORM models
+│   │   ├── memory/               # 4-tier memory manager & vector embedding service
+│   │   ├── providers/            # Vercel AI Gateway client & fallback simulator
+│   │   ├── recommendations/      # Clinician recommendation engine & seed data
+│   │   ├── safety/               # Non-diagnostic safety detection & crisis heuristics
+│   │   ├── schemas/              # Pydantic models for API request/response contracts
 │   │   └── main.py               # FastAPI application entrypoint
 │   ├── migrations/               # PostgreSQL DDL migrations
 │   ├── requirements.txt          # Python dependencies
 │   └── README.md                 # Backend documentation
-├── frontend/                     # Next.js 16 Frontend
-│   ├── app/                      # Next.js App Router (layout, page, global styles)
+├── frontend/                     # Next.js 16 Frontend Service
+│   ├── app/                      # App router (layout, main page, styling)
 │   ├── components/               # React components
-│   │   ├── ChatWorkspace.tsx     # Interactive multi-agent chat interface
-│   │   ├── MemoryExplorer.tsx    # Multi-tier memory inspection panel
-│   │   ├── ObservabilityDashboard.tsx # Metrics and telemetry charts
+│   │   ├── ChatWorkspace.tsx     # Multi-agent chat interface with live routing badges
+│   │   ├── MemoryExplorer.tsx    # 4-tier memory inspector (Working/Episodic/Semantic/Prefs)
+│   │   ├── ObservabilityDashboard.tsx # Real-time latency, token & routing telemetry
 │   │   ├── TherapistDiscovery.tsx# Clinician directory & filter interface
-│   │   └── TherapistModal.tsx    # Detailed clinician profile modal
-│   ├── services/                 # API client & fetch wrappers
-│   ├── types/                    # TypeScript interfaces & types
-│   ├── package.json              # Node.js dependencies & scripts
+│   │   └── TherapistModal.tsx    # Clinician detail modal with score breakdowns
+│   ├── services/                 # API client wrapper
+│   ├── types/                    # TypeScript interfaces
+│   ├── package.json              # Node.js dependencies
 │   └── README.md                 # Frontend documentation
 └── README.md                     # Root technical documentation
 ```
@@ -287,7 +691,7 @@ When critical signals are detected:
 ### Prerequisites
 - **Python:** 3.11 or 3.12
 - **Node.js:** 18.x, 20.x, or 22.x
-- **PostgreSQL / Supabase:** (Optional for local testing; SQLite fallback is supported)
+- **PostgreSQL / Supabase:** (Optional; SQLite fallback is supported locally)
 
 ### 1. Backend Setup
 
@@ -305,63 +709,73 @@ source .venv/bin/activate
 # Install dependencies
 pip install -r requirements.txt
 
-# Run backend development server
+# Run FastAPI backend with hot-reload
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
-
-The backend API documentation is available at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+- Interactive Swagger UI: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- Alternative ReDoc UI: [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc)
 
 ### 2. Frontend Setup
 
 ```bash
 cd frontend
 
-# Install dependencies
+# Install Node dependencies
 npm install
 
-# Run frontend development server
-npm run dev -- -p 3000
+# Run Next.js development server
+npm run dev
 ```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+- Web Application: [http://localhost:3000](http://localhost:3000)
 
 ---
 
 ## ⚙️ Environment Variables Reference
 
-| Variable | Description | Example / Default |
-| :--- | :--- | :--- |
-| `DATABASE_URL` | PostgreSQL connection string with asyncpg | `postgresql+asyncpg://user:pass@host:5432/db` |
-| `SUPABASE_URL` | Supabase API URL | `https://<ref>.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase Service Role Key | `<supabase-key>` |
-| `AI_GATEWAY_API_KEY` | Vercel AI Gateway / OpenRouter Key | `<gateway-key>` |
-| `AI_GATEWAY_BASE_URL` | Base URL for LLM Gateway calls | `https://gateway.ai.cloudflare.com/...` |
-| `GEMINI_API_KEY` | Google Gemini API Key | `<gemini-key>` |
-| `GROQ_API_KEY` | Groq Cloud API Key | `<groq-key>` |
-| `OPENROUTER_API_KEY` | OpenRouter API Key | `<openrouter-key>` |
-| `MODEL_LIGHTWEIGHT` | Lightweight model identifier | `google/gemini-2.5-flash-lite` |
-| `MODEL_REASONING` | Advanced reasoning model identifier | `groq/deepseek-r1-distill-llama-70b` |
-| `MODEL_FALLBACK` | Safe fallback model identifier | `openrouter/meta-llama/llama-3.3-70b-instruct` |
+| Variable Name | Required | Default / Example Value | Description |
+| :--- | :---: | :--- | :--- |
+| `DATABASE_URL` | Yes | `postgresql+asyncpg://postgres:...@...supabase.co:5432/postgres` | PostgreSQL connection URI for Supabase. |
+| `AI_GATEWAY_API_KEY` | Optional | `vcp_...` or gateway token | Vercel AI Gateway bearer key for model calls. |
+| `LIGHTWEIGHT_MODEL_ID` | Optional | `google/gemini-2.5-flash-lite` | Model ID for lightweight greetings and small talk. |
+| `DEEP_LISTENING_MODEL_ID` | Optional | `deepseek/deepseek-r1-distill-llama-70b` | Model ID for emotional narratives and extraction. |
+| `GUIDED_REFLECTION_MODEL_ID` | Optional | `meta-llama/llama-3.3-70b-instruct` | Model ID for structured CBT-informed reflections. |
+| `EMBEDDING_PROVIDER` | Optional | `hash` or `fastembed` | Embedding generator (`hash` = 0-dep 384-d, `fastembed` = BGE-small). |
+| `WORKING_MEMORY_WINDOW` | Optional | `10` | Number of recent messages retained in active prompt. |
+| `EPISODIC_SUMMARY_THRESHOLD` | Optional | `6` | User message count before episodic summary triggers. |
+| `MEMORY_TOP_K` | Optional | `4` | Maximum memory items injected into prompt. |
+| `NEXT_PUBLIC_API_URL` | Optional | `""` (Empty uses Next.js relative `/api/v1` routes) | Base URL for frontend API fetch calls. |
 
 ---
 
-## 🚀 Production Deployment & CI/CD
+## 🚀 Zero-Cost Production Deployment & CI/CD
 
-The application is deployed on **Vercel** as a unified polyglot monorepo using **Vercel Services**:
-- **Next.js Frontend:** Compiled and served via Vercel Edge/Serverless infrastructure.
-- **FastAPI Backend:** Built and deployed as a high-performance Python serverless function.
-- **Path Routing:** Configured in `vercel.json` (`/api/(.*)` routes to FastAPI, while `/(.*)` routes to Next.js).
+The full-stack application operates within the **$0/month free tier limits** of Vercel and Supabase:
+- **Vercel Hobby Tier:** Free serverless hosting for Next.js App Router and Python ASGI functions.
+- **Supabase Free Tier:** 500 MB PostgreSQL database with pooling (`ap-south-1`).
+- **Vercel AI Gateway / Free API Tiers:** Scalable routing to low-cost and free-tier LLM endpoints.
 
-### Continuous Delivery (GitHub CI/CD)
-The repository is hosted at [https://github.com/VINAYAK-N-MAGAJIKONDI/llm-routing-memory-poc](https://github.com/VINAYAK-N-MAGAJIKONDI/llm-routing-memory-poc).
+### Automated GitHub CI/CD Pipeline
+Every commit pushed to `main` automatically triggers a zero-downtime production deployment on Vercel:
 
-Any commit pushed to `main` automatically triggers a build and production deployment on Vercel:
+1. **Repository Setup:**
+   Ensure remote `origin` points to your GitHub repository:
+   ```bash
+   git remote -v
+   # origin https://github.com/VINAYAK-N-MAGAJIKONDI/llm-routing-memory-poc.git
+   ```
 
-```bash
-git add .
-git commit -m "feat: improve memory extraction heuristics"
-git push origin main
-```
+2. **Connect Repository in Vercel:**
+   - Open your project settings: [Vercel Git Settings](https://vercel.com/vinayaknmagajikondis-projects/llm-routing-memory-poc/settings/git).
+   - Under **Connected Git Repository**, link `VINAYAK-N-MAGAJIKONDI/llm-routing-memory-poc`.
+   - Set Production Branch to `main`.
+
+3. **Automatic Deployments:**
+   Any standard push to `main` will build and deploy frontend and backend automatically:
+   ```bash
+   git add .
+   git commit -m "feat: enhance system architecture"
+   git push origin main
+   ```
 
 ---
 
@@ -369,20 +783,23 @@ git push origin main
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/health` | Service health, DB connectivity, and active LLM providers |
-| `POST` | `/api/v1/chat` | Send message, execute multi-agent routing & retrieve response |
-| `GET` | `/api/v1/conversations` | List conversation summaries for the authenticated user |
-| `GET` | `/api/v1/conversations/{id}` | Retrieve full message history and metadata for a conversation |
-| `GET` | `/api/v1/memories` | List working, episodic, semantic, and preference memories |
-| `POST` | `/api/v1/memories/search` | Execute vector similarity search across semantic memory |
-| `GET` | `/api/v1/therapists` | Query candidate clinician profiles with filters |
-| `POST` | `/api/v1/recommendations/match` | Run multi-factor matching engine and return scored recommendations |
-| `GET` | `/api/v1/observability/metrics` | Retrieve real-time latency, token usage, and routing distribution |
+| `GET` | `/api/v1/health` | Healthcheck returning DB connection status, active providers, and embedder. |
+| `POST` | `/api/v1/chat` | Send message. Executes routing, memory retrieval, model generation, and safety checks. |
+| `GET` | `/api/v1/conversations` | List conversation sessions for the active user. |
+| `GET` | `/api/v1/conversations/{id}` | Retrieve message history and working memory for a session. |
+| `GET` | `/api/v1/memory` | Inspect all 4 tiers of persistent memory for the active user. |
+| `DELETE`| `/api/v1/memory/{id}` | Delete a specific memory item. |
+| `DELETE`| `/api/v1/memory` | Delete all stored memories for the active user (GDPR/CCPA compliance). |
+| `GET` | `/api/v1/therapists` | Fetch all 32 demonstration clinician profiles. |
+| `POST` | `/api/v1/therapists/match` | Run multi-factor deterministic ranking on candidate clinicians. |
+| `GET` | `/api/v1/observability/metrics` | Fetch aggregated latency, token usage, and routing metrics. |
+| `GET` | `/api/v1/observability/logs` | Fetch detailed logs of model executions and fallback trails. |
 
 ---
 
-## 📄 License & Disclaimer
+## 📄 License & Ethical Disclaimer
 
-This project is open-source under the **MIT License**.
+Distributed under the **MIT License**.
 
-> **Note:** Clinician profiles used in this POC are synthetic demonstration records for technical benchmarking and do not represent medical advice or real healthcare providers.
+> **Important Clinical & Ethical Disclaimer:**  
+> This project is a **purely technical proof-of-concept** demonstrating multi-agent routing, agent memory architectures, and explainable recommendation algorithms. It is **not** a certified medical device, does **not** provide clinical psychiatric diagnoses, and is **not** a substitute for licensed mental health care. All therapist profiles in the demo dataset are **fictional demonstration profiles**. In life-threatening emergencies, individuals must contact local emergency services or licensed crisis specialists.
