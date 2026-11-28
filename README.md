@@ -408,16 +408,55 @@ The recommendation system (`backend/app/recommendations/engine.py` & `backend/ap
 
 ---
 
-### 4.2 Multi-Tier Distress & Safety Assessment Pipeline
+### 4.2 Multi-Layered Hybrid Safety Defense & Distress Pipeline
 
-The safety evaluator (`backend/app/safety/crisis.py`) operates as a multi-tier non-diagnostic decision tree:
+Relying strictly on static regular expressions is insufficient for crisis safety because users often express distress through **metaphors** (*"want to sleep and never wake up"*), **slang**, **indirect phrasing** (*"not sure I'll make it to tomorrow"*), or **verb tense variations**.
 
-| Detection Tier | Trigger Pattern / Conditions | Clinical Focus Synthesized | Severity Level |
+The safety subsystem (`backend/app/safety/crisis.py`) operates a **defense-in-depth, five-layer hybrid architecture**:
+
+```
+                       Inbound User Message
+                                │
+                                ▼
+         ┌──────────────────────────────────────────────┐
+         │  Layer 1: Deterministic Pattern Filter       │ ── Match ──► [Immediate Crisis Halt]
+         │  (Direct self-harm, suicide, kill, <0.1ms)   │              (Bypass LLM, Attach Clinician)
+         └──────────────────────┬───────────────────────┘
+                                │ No match
+                                ▼
+         ┌──────────────────────────────────────────────┐
+         │  Layer 2: Semantic Vector Proximity Engine   │ ── Match ──► [Immediate Crisis Halt]
+         │  (Cosine similarity vs canonical crisis      │              (Bypass LLM, Attach Clinician)
+         │   anchors, ~1ms, catches metaphors & slang)  │
+         └──────────────────────┬───────────────────────┘
+                                │ Normal / Below threshold
+                                ▼
+         ┌──────────────────────────────────────────────┐
+         │  Layer 3: Router & LLM Generation            │
+         │  (Executes specialist agent e.g. Deep Listen)│
+         └──────────────────────┬───────────────────────┘
+                                │ Emits text + structured JSON
+                                ▼
+         ┌──────────────────────────────────────────────┐
+         │  Layer 4: Cognitive Extraction Inspection    │ ── Flagged ─► [Normalize Message]
+         │  (Inspects LLM explicit_concerns & summary   │              (Emit grounding message,
+         │   for recognized suicidal ideation)          │               Attach Clinician)
+         └──────────────────────┬───────────────────────┘
+                                │ Clean
+                                ▼
+         ┌──────────────────────────────────────────────┐
+         │  Layer 5: Multi-Turn Memory Escalation Check │ ── Flagged ─► [Attach Clinician Recommendation]
+         │  (>= 2 distress turns in working memory)     │
+         └──────────────────────────────────────────────┘
+```
+
+| Layer | Mechanism | Scope & Examples | Latency & Cost |
 | :--- | :--- | :--- | :--- |
-| **Tier 1: Immediate Crisis** | Regex patterns for self-harm, suicidal ideation, or acute lethal danger (`CRISIS_PATTERNS`). | `depression emotional regulation low mood isolation distress tolerance` | `crisis` |
-| **Tier 2: High Distress** | Panic attacks, hyperventilation, severe hopelessness, trauma flashbacks, acute grief combined with high intensity. | `panic anxiety grief emotional regulation DBT` | `high_distress` |
-| **Tier 3: Explicit Request** | Direct user intent asking for human care (`"need a therapist"`, `"looking for professional help"`). | Extracted conversation themes | `explicit_request` |
-| **Tier 4: Multi-Turn Escalation** | $\ge 2$ distress keywords in current message AND $\ge 2$ heavy turns across the prior 4 turns in working memory. | `persistent multi-turn distress escalation` | `high_distress` |
+| **Layer 1: Fast Regex** | Deterministic boundary regex (`CRISIS_PATTERNS`). | Explicit keywords: `"kill myself"`, `"end my life"`, `"suicide"`, `"hurt myself"`. | $< 0.1\text{ms}$, 0 cost |
+| **Layer 2: Semantic Vector Similarity** | Cosine similarity between message embedding $\vec{v}_u$ and canonical crisis centroid vectors $\vec{v}_c$. | Metaphors & indirect ideation: *"want to go to sleep and never wake up"*, *"ready to check out of this world"*, *"cannot go on living"*. | $\approx 1\text{ms}$, 0 cost (local 384-d vector math) |
+| **Layer 3: Cognitive Extraction Inspection** | Scans `structured_extraction["explicit_concerns"]` and `structured_summary`. | Catches situations where the user's phrasing was subtle, but the LLM's clinical reasoning explicitly tagged `"Suicidal thoughts"`. | $0\text{ms}$ additional (inspects existing LLM output) |
+| **Layer 4: Assistant Output Safety Net** | Scans assistant text for emergency signals. | Catches emergency references or lifeline recommendations, ensuring safe presentation. | $< 0.1\text{ms}$ |
+| **Layer 5: Multi-Turn Escalation** | Working memory accumulator across turns. | Detects cumulative distress across 3+ consecutive conversation turns. | $< 0.5\text{ms}$ |
 
 ---
 
