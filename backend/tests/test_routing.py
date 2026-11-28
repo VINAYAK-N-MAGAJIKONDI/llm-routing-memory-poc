@@ -95,3 +95,48 @@ def test_llm_structured_extraction_crisis_trigger():
     assert res.triggered is True
     assert res.severity_level == "crisis"
     assert "LLM identified concern" in res.matched_signals[0]
+
+
+def test_parse_deep_listening_output_mixed_prose_and_markdown_json():
+    from app.agents.orchestrator import MindCareOrchestrator
+    orchestrator = MindCareOrchestrator()
+    raw = (
+        "I’m really sorry to hear that the professor’s style and energy are making the experience feel so draining. 😕\n\n"
+        "Here is the structure I’m picking up:\n\n"
+        "```json\n"
+        "{\n"
+        '  "conversational_response": "I’m really sorry to hear that the professor’s style and energy are making the experience feel so draining. 😕",\n'
+        '  "structured_summary": "User feels drained by 6-hour lectures.",\n'
+        '  "explicit_concerns": ["Long lecture duration (6 hours)"],\n'
+        '  "themes": ["Academic frustration"],\n'
+        '  "follow_up_questions": ["How do you usually cope when a class feels like an energy sink?"]\n'
+        "}\n"
+        "```"
+    )
+    conv_text, extraction = orchestrator._parse_deep_listening_output(raw)
+    assert "```json" not in conv_text
+    assert "Here is the structure" not in conv_text
+    assert conv_text.startswith("I’m really sorry to hear")
+    assert extraction is not None
+    assert extraction["structured_summary"] == "User feels drained by 6-hour lectures."
+    assert "Academic frustration" in extraction["themes"]
+
+
+def test_validate_assistant_output_strips_leaked_json():
+    from app.safety.crisis import validate_assistant_output
+    raw = (
+        "I understand how tiring long lectures can be.\n\n"
+        "Here is the structure:\n"
+        "```json\n"
+        "{\n"
+        '  "structured_summary": "User is tired",\n'
+        '  "themes": ["fatigue"]\n'
+        "}\n"
+        "```"
+    )
+    cleaned = validate_assistant_output(raw)
+    assert "```json" not in cleaned
+    assert "structured_summary" not in cleaned
+    assert "Here is the structure" not in cleaned
+    assert cleaned.startswith("I understand how tiring long lectures can be.")
+

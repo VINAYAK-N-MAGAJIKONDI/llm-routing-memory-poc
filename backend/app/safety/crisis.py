@@ -233,9 +233,33 @@ def assistant_response_indicates_crisis(text: str) -> bool:
 
 def validate_assistant_output(text: str) -> str:
     """
-    Ensure assistant output does not present itself as a medical diagnosis
-    or licensed clinical therapy.
+    Ensure assistant output does not present itself as a medical diagnosis,
+    licensed clinical therapy, or leak raw internal JSON schemas.
     """
+    if not text:
+        return ""
+
+    # Defense-in-depth: Remove any stray leaked JSON markdown code blocks or schemas
+    if "```json" in text or '"conversational_response"' in text or '"structured_summary"' in text:
+        text = re.sub(r"```(?:json)?\s*\{[\s\S]*?\}\s*```", "", text, flags=re.IGNORECASE).strip()
+        text = re.sub(r"```json[\s\S]*?```", "", text, flags=re.IGNORECASE).strip()
+        text = re.sub(
+            r"(?i)\n*(?:here\s+is\s+(?:the\s+structure|what|the\s+breakdown|a\s+summary|the\s+json)[\s\S]*?:?\s*)$",
+            "",
+            text,
+        ).strip()
+        # If the entire message was a JSON object without code blocks: { "conversational_response": "..." }
+        if text.startswith("{") and text.endswith("}"):
+            try:
+                data = json.loads(text)
+                if isinstance(data, dict) and "conversational_response" in data:
+                    text = str(data["conversational_response"]).strip()
+            except Exception:
+                pass
+
+    if not text.strip():
+        text = "I hear you and I'm here to support you. Could you tell me a bit more about what's feeling most difficult right now?"
+
     lower = text.lower()
     diagnostic_phrases = [
         "i diagnose you with",

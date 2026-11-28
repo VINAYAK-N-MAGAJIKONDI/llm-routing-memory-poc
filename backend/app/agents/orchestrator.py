@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -45,11 +46,20 @@ AGENT_SYSTEM_PROMPTS: Dict[str, str] = {
         "Do not diagnose or offer clinical therapy."
     ),
     "deep_listening": (
-        "You are an empathetic assistant in Deep Listening mode. The user is sharing personal experiences or emotional concerns. "
-        "Never produce a psychiatric diagnosis. Respond empathetically and also extract structure. "
-        "Return a valid JSON object with keys: "
-        "conversational_response (string), structured_summary (string), "
-        "explicit_concerns (array of strings), themes (array of strings), follow_up_questions (array of strings)."
+        "You are an empathetic wellness assistant in Deep Listening mode supporting someone sharing personal experiences or emotional concerns. "
+        "Never produce a psychiatric diagnosis or claim to be a licensed therapist. "
+        "CRITICAL FORMATTING INSTRUCTION: You must respond ONLY with a single valid, parseable JSON object. "
+        "Do NOT include any introductory greetings, conversational text, markdown formatting, commentary, or explanation outside the JSON object. "
+        "Do NOT write 'Here is what I am picking up' or any other prose before or after the JSON. "
+        "Place your warm, compassionate, empathetic conversational response spoken directly to the user entirely inside the 'conversational_response' field. "
+        "Required JSON schema:\n"
+        "{\n"
+        '  "conversational_response": "Your compassionate, empathetic message spoken directly to the user",\n'
+        '  "structured_summary": "1-2 sentence objective clinical-style summary of their situation",\n'
+        '  "explicit_concerns": ["List of specific pain points or stressors mentioned"],\n'
+        '  "themes": ["List of emotional or situational themes e.g. academic_stress, burnout"],\n'
+        '  "follow_up_questions": ["1-2 gentle open-ended exploratory questions"]\n'
+        "}"
     ),
     "guided_reflection": (
         "You are an assistant in Guided Reflection mode (CBT-informed self-reflection). "
@@ -112,24 +122,103 @@ class MindCareOrchestrator:
         return base
 
     def _parse_deep_listening_output(self, raw_text: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+        if not raw_text or not raw_text.strip():
+            return raw_text, None
+
         cleaned = raw_text.strip()
+        data: Optional[Dict[str, Any]] = None
+        preceding_text: str = ""
+
+        # Strategy 1: The response starts with a markdown code fence or is pure JSON
         if cleaned.startswith("```"):
-            cleaned = cleaned.strip("`")
-            if cleaned.startswith("json"):
-                cleaned = cleaned[4:].strip()
-        try:
-            data = json.loads(cleaned)
-            if isinstance(data, dict) and "conversational_response" in data:
-                conv_resp = str(data.get("conversational_response") or "").strip()
-                if conv_resp:
-                    return conv_resp, {
-                        "structured_summary": data.get("structured_summary"),
-                        "explicit_concerns": data.get("explicit_concerns", []),
-                        "themes": data.get("themes", []),
-                        "follow_up_questions": data.get("follow_up_questions", []),
-                    }
-        except Exception:
-            pass
+            fence_match = re.search(r"^```(?:json)?\s*([\s\S]*?)\s*```$", cleaned, flags=re.IGNORECASE)
+            if fence_match:
+                candidate = fence_match.group(1).strip()
+                try:
+                    parsed = json.loads(candidate)
+                    if isinstance(parsed, dict):
+                        data = parsed
+                except Exception:
+                    pass
+
+        if data is None:
+            try:
+                parsed = json.loads(cleaned)
+                if isinstance(parsed, dict):
+                    data = parsed
+            except Exception:
+                pass
+
+        # Strategy 2: Embedded JSON code block inside conversational prose: e.g.
+        # "Some prose text...\n\nHere is the structure:\n```json\n{...}\n```"
+        if data is None:
+            match = re.search(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", raw_text, flags=re.IGNORECASE)
+            if match:
+                candidate = match.group(1).strip()
+                try:
+                    parsed = json.loads(candidate)
+                    if isinstance(parsed, dict):
+                        data = parsed
+                        preceding_text = raw_text[:match.start()].strip()
+                except Exception:
+                    pass
+
+        # Strategy 3: Raw curly-brace JSON object embedded in text: e.g.
+        # "Some text... \n{ "conversational_response": "...", ... }"
+        if data is None:
+            start_idx = raw_text.find("{")
+            end_idx = raw_text.rfind("}")
+            if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+                candidate = raw_text[start_idx : end_idx + 1].strip()
+                try:
+                    parsed = json.loads(candidate)
+                    if isinstance(parsed, dict):
+                        data = parsed
+                        preceding_text = raw_text[:start_idx].strip()
+                except Exception:
+                    pass
+
+        # Strip any trailing transition phrases from preceding_text (e.g. "Here is what I'm picking up:")
+        cleaned_preceding = re.sub(
+            r"(?i)\n*(?:here\s+is\s+(?:the\s+structure|what|the\s+breakdown|a\s+summary|the\s+json)[\s\S]*?:?\s*)$",
+            "",
+            preceding_text,
+        ).strip()
+
+        if data is not None:
+            structured_extraction = {
+                "structured_summary": data.get("structured_summary"),
+                "explicit_concerns": data.get("explicit_concerns", []),
+                "themes": data.get("themes", []),
+                "follow_up_questions": data.get("follow_up_questions", []),
+            }
+
+            # 1. Use conversational_response if available and non-empty
+            conv_resp = str(data.get("conversational_response") or "").strip()
+            if conv_resp:
+                return conv_resp, structured_extraction
+
+            # 2. If conversational_response was empty, use preceding text
+            if cleaned_preceding:
+                return cleaned_preceding, structured_extraction
+
+            # 3. Fallback to structured_summary
+            if structured_extraction.get("structured_summary"):
+                return str(structured_extraction["structured_summary"]), structured_extraction
+
+        # Strategy 4: Fallback if JSON was completely unparseable or malformed:
+        # Strictly scrub any leaked markdown code block or JSON from raw_text so user NEVER sees raw JSON!
+        scrubbed = re.sub(r"```(?:json)?\s*\{[\s\S]*?\}\s*```", "", raw_text, flags=re.IGNORECASE).strip()
+        scrubbed = re.sub(r"```json[\s\S]*?```", "", scrubbed, flags=re.IGNORECASE).strip()
+        scrubbed = re.sub(
+            r"(?i)\n*(?:here\s+is\s+(?:the\s+structure|what|the\s+breakdown|a\s+summary|the\s+json)[\s\S]*?:?\s*)$",
+            "",
+            scrubbed,
+        ).strip()
+
+        if scrubbed:
+            return scrubbed, None
+
         return raw_text, None
 
     async def handle_chat(

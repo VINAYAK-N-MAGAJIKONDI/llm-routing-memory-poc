@@ -38,6 +38,23 @@ interface UiMessage {
   therapist_recommendation?: ChatTherapistRecommendation | null;
 }
 
+function cleanMessageContent(content: string): string {
+  if (!content) return "";
+  if (content.includes("```json") || content.includes('"conversational_response"')) {
+    let cleaned = content.replace(/```(?:json)?\s*\{[\s\S]*?\}\s*```/gi, "").trim();
+    cleaned = cleaned.replace(/```json[\s\S]*?```/gi, "").trim();
+    cleaned = cleaned.replace(/(?:\n|^)(?:here\s+is\s+(?:the\s+structure|what|the\s+breakdown|a\s+summary|the\s+json)[\s\S]*?:?\s*)$/i, "").trim();
+    if (cleaned.startsWith("{") && cleaned.endsWith("}")) {
+      try {
+        const parsed = JSON.parse(cleaned);
+        if (parsed.conversational_response) return parsed.conversational_response;
+      } catch {}
+    }
+    if (cleaned) return cleaned;
+  }
+  return content;
+}
+
 export default function ChatWorkspace({ userId }: Props) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
@@ -346,7 +363,7 @@ export default function ChatWorkspace({ userId }: Props) {
 
                   <p className="text-sm whitespace-pre-wrap leading-relaxed">
                     {m.content?.trim()
-                      ? m.content
+                      ? cleanMessageContent(m.content)
                       : "[No text content returned by this legacy turn — inspect Technical Details below.]"}
                   </p>
 
