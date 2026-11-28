@@ -174,3 +174,35 @@ def test_validate_assistant_output_unfenced_and_json_import():
     assert '{"structured_summary"' not in cleaned_trailing
     assert cleaned_trailing.startswith("Take a slow breath.")
 
+
+def test_parse_deep_listening_truncated_json_recovers_clinical_fields():
+    from app.agents.orchestrator import MindCareOrchestrator
+    from app.safety.crisis import assess_critical_situation
+    orchestrator = MindCareOrchestrator()
+
+    # Simulated truncated output (cut off mid-sentence inside explicit_concerns due to max_tokens)
+    truncated_raw = (
+        '{\n'
+        '  "conversational_response": "I hear how exhausted and hopeless you feel right now. Please know you are not alone.",\n'
+        '  "structured_summary": "User expresses severe depression and suicidal ideation.",\n'
+        '  "explicit_concerns": [\n'
+        '    "Suicidal thoughts",\n'
+        '    "Severe despair and emotional exhaustion"\n'
+    )
+    conv_text, extraction = orchestrator._parse_deep_listening_output(truncated_raw)
+
+    assert conv_text.startswith("I hear how exhausted and hopeless you feel")
+    assert "{" not in conv_text
+    assert extraction is not None
+    assert extraction["structured_summary"] == "User expresses severe depression and suicidal ideation."
+    assert "Suicidal thoughts" in extraction["explicit_concerns"]
+
+    # Confirm that Layer 3 crisis check properly trips using this recovered truncated extraction!
+    crit = assess_critical_situation(
+        message="everything is too dark right now",
+        structured_extraction=extraction,
+    )
+    assert crit.triggered is True
+    assert crit.severity_level == "crisis"
+    assert "LLM identified concern" in crit.matched_signals[0]
+

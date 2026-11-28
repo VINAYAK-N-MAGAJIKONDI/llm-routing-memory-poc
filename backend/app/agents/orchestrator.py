@@ -206,6 +206,58 @@ class MindCareOrchestrator:
             if structured_extraction.get("structured_summary"):
                 return str(structured_extraction["structured_summary"]), structured_extraction
 
+        # Strategy 3.5: Truncated JSON Field Recovery
+        # If the output was cut off mid-stream (e.g. hit max_tokens without closing quotes/brackets),
+        # extract whichever fields were successfully emitted so clinical extraction is not lost.
+        if data is None and ('"conversational_response"' in raw_text or '"structured_summary"' in raw_text):
+            partial_extraction: Dict[str, Any] = {}
+
+            # Extract structured_summary even if unclosed
+            m_sum = re.search(r'"structured_summary"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)', raw_text)
+            if m_sum and m_sum.group(1).strip():
+                try:
+                    partial_extraction["structured_summary"] = m_sum.group(1).encode().decode('unicode_escape', errors='ignore').strip()
+                except Exception:
+                    partial_extraction["structured_summary"] = m_sum.group(1).strip()
+
+            # Extract explicit_concerns array even if unclosed
+            m_conc = re.search(r'"explicit_concerns"\s*:\s*\[([\s\S]*?)(?:\]|$)', raw_text)
+            if m_conc:
+                conc_items = re.findall(r'"((?:[^"\\]|\\.)*)"', m_conc.group(1))
+                if conc_items:
+                    partial_extraction["explicit_concerns"] = [i.strip() for i in conc_items if i.strip()]
+
+            # Extract themes array even if unclosed
+            m_thm = re.search(r'"themes"\s*:\s*\[([\s\S]*?)(?:\]|$)', raw_text)
+            if m_thm:
+                thm_items = re.findall(r'"((?:[^"\\]|\\.)*)"', m_thm.group(1))
+                if thm_items:
+                    partial_extraction["themes"] = [i.strip() for i in thm_items if i.strip()]
+
+            # Extract conversational_response even if unclosed
+            m_resp = re.search(r'"conversational_response"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)', raw_text)
+            conv_resp = ""
+            if m_resp and m_resp.group(1).strip():
+                try:
+                    conv_resp = m_resp.group(1).encode().decode('unicode_escape', errors='ignore').strip()
+                except Exception:
+                    conv_resp = m_resp.group(1).strip()
+
+            if conv_resp or partial_extraction:
+                structured_extraction = {
+                    "structured_summary": partial_extraction.get("structured_summary"),
+                    "explicit_concerns": partial_extraction.get("explicit_concerns", []),
+                    "themes": partial_extraction.get("themes", []),
+                    "follow_up_questions": [],
+                }
+                user_text = (
+                    conv_resp
+                    or cleaned_preceding
+                    or structured_extraction.get("structured_summary")
+                    or "I hear you and I'm listening. Could you share a bit more about what's feeling heaviest right now?"
+                )
+                return user_text, structured_extraction
+
         # Strategy 4: Fallback if JSON was completely unparseable or malformed:
         # Strictly scrub any leaked markdown code block or unfenced JSON from raw_text so user NEVER sees raw JSON!
         scrubbed = re.sub(r"```(?:json)?\s*\{[\s\S]*?\}\s*```", "", raw_text, flags=re.IGNORECASE).strip()
